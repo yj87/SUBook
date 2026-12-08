@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import bookingRoutes from './routes/bookings.js';
 import venueRoutes from './routes/venues.js';
 import ocrRoutes from './routes/ocr.js';
+import paymentRoutes from './routes/payments.js';
 
 dotenv.config();
 
@@ -59,6 +60,7 @@ console.log("=== CHECKING ROUTES ===");
 console.log("Booking Routes loaded:", typeof bookingRoutes);
 console.log("=======================");
 app.use('/api/bookings', bookingRoutes);
+app.use('/api/payments', paymentRoutes);
 app.use('/api', venueRoutes);
 app.use(ocrRoutes);
 
