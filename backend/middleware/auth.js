@@ -47,3 +47,24 @@ export const requireMPPAdmin = async (req, res, next) => {
     res.status(500).json({ error: "Internal Server Error" });
   }
 };
+
+// Any signed-in user. Sets req.user from the Supabase access token.
+export const requireUser = async (req, res, next) => {
+  try {
+    const token = req.headers.authorization?.match(/^Bearer (.+)$/i)?.[1];
+    if (!token) {
+      return res.status(401).json({ success: false, error: 'Authentication required' });
+    }
+
+    const { data, error } = await supabase.auth.getUser(token);
+    if (error || !data?.user) {
+      return res.status(401).json({ success: false, error: 'Invalid or expired session' });
+    }
+
+    req.user = data.user;
+    next();
+  } catch (err) {
+    console.error('Middleware Error:', err);
+    res.status(500).json({ success: false, error: 'Internal Server Error' });
+  }
+};
