@@ -192,7 +192,14 @@ export default function TopNavbar({ role, onProfileOpen }) {
                 >
                   Book Venue
                 </button>
-                <a href="#" className="px-4 py-3 hover:bg-[#FAF3F6] text-sm font-semibold text-[#1F1A1C]">Booking History</a>
+                <button
+                  onClick={() => { navigate('/booking-history'); setActiveDropdown(null); }}
+                  className={`text-left px-4 py-3 hover:bg-[#FAF3F6] text-sm font-semibold cursor-pointer ${
+                  location.pathname.startsWith('/booking-history') ? 'text-[#7A1F3D]' : 'text-[#1F1A1C]'
+                }`}
+                >
+                  Booking History
+                </button>
               </div>
             )}
           </div>
