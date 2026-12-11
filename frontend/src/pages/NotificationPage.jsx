@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
 import TopNavbar from '../components/TopNavbar';
 import ProfileModal from '../components/ProfileModal';
@@ -33,6 +33,8 @@ export default function NotificationPage() {
   const [acting, setActing] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [selected, setSelected] = useState(null); // notification for the modal
+  const [searchParams, setSearchParams] = useSearchParams();
+  const openId = searchParams.get('open');
 
   // ── Resolve role ─────────────────────────────────────────────────
   useEffect(() => {
@@ -115,7 +117,10 @@ export default function NotificationPage() {
           { event: 'UPDATE', schema: 'public', table: 'notifications', filter: `profile_id=eq.${user.id}` },
           (payload) =>
             setItems((prev) =>
-              prev.map((n) => (n.notification_id === payload.new.notification_id ? payload.new : n))
+              prev.map((n) => n.notification_id === payload.new.notification_id
+          ? { ...n, ...payload.new }   // ← merge, keep `booking`
+          : n
+        )
             )
         )
         .subscribe();
@@ -156,6 +161,31 @@ const markRead = async (notification_id) => {
   window.dispatchEvent(new CustomEvent('notifications:changed'));
 };
 
+// Auto-open notification details when arriving via bell dropdown
+useEffect(() => {
+  if (!openId) return;
+  if (loading) return;              // wait for initial fetch to finish
+  if (items.length === 0) return;   // nothing to match
+
+  const target = items.find((n) => n.notification_id === openId);
+  if (!target) {
+    // Param points at a missing/foreign notification — clear it
+    const next = new URLSearchParams(searchParams);
+    next.delete('open');
+    setSearchParams(next, { replace: true });
+    return;
+  }
+
+  (async () => {
+    if (!target.is_read) await markRead(target.notification_id);
+    setSelected(target);
+    const next = new URLSearchParams(searchParams);
+    next.delete('open');
+    setSearchParams(next, { replace: true });
+  })();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+}, [openId, loading, items.length]);
+
 const markAllRead = async () => {
   const unreadIds = items.filter((n) => !n.is_read).map((n) => n.notification_id);
   if (unreadIds.length === 0) return;
@@ -165,9 +195,12 @@ const markAllRead = async () => {
     .from('notifications')
     .update({ is_read: true })
     .in('notification_id', unreadIds);
-  if (upErr) setError(upErr.message);
+  if (upErr) {
+    setError(upErr.message);
+  } else {
+    window.dispatchEvent(new CustomEvent('notifications:changed'));
+  }
   setActing(false);
-  if (!upErr) window.dispatchEvent(new CustomEvent('notifications:changed'));
 };
 
   const handleViewDetails = async (n) => {
