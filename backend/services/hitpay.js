@@ -10,7 +10,7 @@ export function getHitPayConfig() {
   };
 }
 
-export async function createPaymentRequest({ amount, referenceNumber, purpose }) {
+export async function createPaymentRequest({ amount, referenceNumber, purpose, redirectUrl }) {
   const { apiKey, baseUrl, currency } = getHitPayConfig();
 
   const response = await fetch(`${baseUrl}/payment-requests`, {
@@ -25,6 +25,8 @@ export async function createPaymentRequest({ amount, referenceNumber, purpose })
       currency,
       reference_number: referenceNumber,
       purpose,
+      // Where HitPay sends the user after paying. Left out when not provided.
+      ...(redirectUrl ? { redirect_url: redirectUrl } : {}),
     }),
     signal: AbortSignal.timeout(10_000),
   });
