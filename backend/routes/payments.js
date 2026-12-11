@@ -127,6 +127,12 @@ router.post('/webhook', async (req, res) => {
   }
 
   if (!signatureMatches(req.rawBody, req.get('Hitpay-Signature'), salt)) {
+    // Never log the salt or the signature itself.
+    console.warn('HitPay webhook rejected: invalid signature', {
+      hasRawBody: Buffer.isBuffer(req.rawBody),
+      hasSignatureHeader: Boolean(req.get('Hitpay-Signature')),
+      eventType: req.get('Hitpay-Event-Type'),
+    });
     return fail(res, 401, 'Invalid signature');
   }
 
@@ -145,6 +151,12 @@ router.post('/webhook', async (req, res) => {
     typeof bookingId !== 'string' ||
     !UUID_PATTERN.test(bookingId)
   ) {
+    console.warn('HitPay webhook ignored', {
+      eventType: req.get('Hitpay-Event-Type'),
+      status: event.status,
+      hasSucceededPayment: Boolean(transactionReference),
+      referenceIsBookingId: typeof bookingId === 'string' && UUID_PATTERN.test(bookingId),
+    });
     return res.status(200).json({ success: true, ignored: true });
   }
 
@@ -218,6 +230,11 @@ router.post('/webhook', async (req, res) => {
     });
     if (insertError) throw insertError;
 
+    console.log('HitPay payment recorded', {
+      bookingId,
+      transactionReference,
+      bookingMoved: moveBooking,
+    });
     return res.status(200).json({ success: true });
   } catch (error) {
     console.error('HitPay webhook error:', error);
