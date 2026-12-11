@@ -136,6 +136,56 @@ export default function MPPPendingRequests() {
     return () => { cancelled = true; };
   }, [targetBookingId]);
 
+  // ── REALTIME SUBSCRIPTION ─────────────────────────────────────────
+  useEffect(() => {
+    // Subscribe to any changes in the bookings table
+    const channel = supabase
+      .channel('realtime-active-bookings')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'bookings' },
+        (payload) => {
+          // Refetch the active requests to keep the UI in sync
+          const refreshData = async () => {
+            const { data } = await supabase
+              .from('bookings')
+              .select(`
+                booking_id, booking_ref, event_name, purpose,
+                start_time, end_time, booking_type, expected_attendees,
+                approval_letter_url, submitted_at, status, quoted_rate,
+                quoted_deposit, paid_at, rejection_reason,
+                profiles!bookings_profile_id_fkey ( profile_id, full_name, matric_no, role ),
+                venues ( venue_name, is_shared, capacity ),
+                ocr_verifications (
+                  id, status, remarks, extracted, mismatches, created_at, updated_at,
+                  verifier:verified_by ( profile_id, full_name, role )
+                )
+              `)
+              .in('status', [PENDING, AWAITING_PAYMENT, PAYMENT_SUBMITTED])
+              .order('submitted_at', { ascending: false });
+
+            if (data) {
+              setRequests(data);
+              // If the currently selected request was removed (e.g. rejected by another admin), select the first one
+              if (selectedRequest && !data.find(r => r.booking_id === selectedRequest.booking_id)) {
+                setSelectedRequest(data.length > 0 ? data[0] : null);
+              } else if (!selectedRequest && data.length > 0) {
+                // If nothing was selected but data arrives, auto-select first
+                setSelectedRequest(data.find(r => r.status === PENDING) || data[0]);
+              }
+            }
+          };
+          refreshData();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [selectedRequest?.booking_id]); // Re-run if the selected ID changes to avoid stale closures
+  // ──────────────────────────────────────────────────────────────────
+
   // Reset transient UI when the selected booking changes.
   useEffect(() => {
     setOcrData(null);
