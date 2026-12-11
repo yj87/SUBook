@@ -118,8 +118,9 @@ function signatureMatches(rawBody, header, salt) {
 }
 
 // POST /api/payments/webhook
-// Called by HitPay (not by the browser). Records the payment for staff to verify.
-// It never marks a payment verified or confirms a booking: that is a staff decision.
+// Called by HitPay (not by the browser). A correctly signed, successful payment that matches the
+// booking is recorded as verified and confirms the booking, with no staff step.
+// Anything odd (wrong amount, cancelled booking, second payment) is recorded as 'submitted' for a human to review.
 router.post('/webhook', async (req, res) => {
   const salt = process.env.HITPAY_SALT;
   if (!salt) {
@@ -198,7 +199,7 @@ router.post('/webhook', async (req, res) => {
       // Only moves if nobody changed the booking in the meantime.
       const { data: moved, error: moveError } = await supabase
         .from('bookings')
-        .update({ status: 'payment_submitted' })
+        .update({ status: 'confirmed' })
         .eq('booking_id', bookingId)
         .eq('status', 'approved_awaiting_payment')
         .select('booking_id');
@@ -206,10 +207,11 @@ router.post('/webhook', async (req, res) => {
       moveBooking = Array.isArray(moved) && moved.length > 0;
     }
 
-    // Booking already moved by an earlier delivery whose insert failed: this retry only needs the row.
-    const isRetry = matches && booking.status === 'payment_submitted' && (earlier || []).length === 0;
+    // Booking already confirmed by an earlier delivery whose insert failed: this retry only needs the row.
+    const isRetry = matches && booking.status === 'confirmed' && (earlier || []).length === 0;
+    const accepted = moveBooking || isRetry;
 
-    if (!moveBooking && !isRetry) {
+    if (!accepted) {
       console.warn('HitPay payment needs a staff review', {
         bookingId,
         transactionReference,
@@ -224,16 +226,17 @@ router.post('/webhook', async (req, res) => {
       booking_id: bookingId,
       amount: (paidCents / 100).toFixed(2),
       payment_method: succeeded.payment_type || null,
-      payment_status: 'submitted',
+      payment_status: accepted ? 'verified' : 'submitted',
       transaction_reference: transactionReference,
       payment_date: new Date().toISOString(),
+      ...(accepted ? { verified_at: new Date().toISOString() } : {}),
     });
     if (insertError) throw insertError;
 
     console.log('HitPay payment recorded', {
       bookingId,
       transactionReference,
-      bookingMoved: moveBooking,
+      bookingConfirmed: moveBooking,
     });
     return res.status(200).json({ success: true });
   } catch (error) {
