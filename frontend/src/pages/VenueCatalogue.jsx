@@ -66,7 +66,7 @@ useEffect(() => {
         {!loading && !error && venues.length > 0 && (
           <div className="mt-9 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {venues.map((venue) => (
-              <VenueCard key={venue.venue_id} venue={venue} />
+              <VenueCard key={venue.venue_id} venue={venue} role={role} />
             ))}
           </div>
         )}
