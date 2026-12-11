@@ -90,19 +90,20 @@ useEffect(() => {
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
-  const handleOpenNotification = async (n) => {
-    if (!n.is_read) {
-      setNotifications((prev) =>
-        prev.map((x) => (x.notification_id === n.notification_id ? { ...x, is_read: true } : x))
-      );
-      await supabase
-        .from('notifications')
-        .update({ is_read: true })
-        .eq('notification_id', n.notification_id);
-    }
-    setActiveDropdown(null);
-    if (n.booking_id) navigate(`/booking/${n.booking_id}`);
-  };
+const handleOpenNotification = async (n) => {
+  if (!n.is_read) {
+    setNotifications((prev) =>
+      prev.map((x) => (x.notification_id === n.notification_id ? { ...x, is_read: true } : x))
+    );
+    await supabase
+      .from('notifications')
+      .update({ is_read: true })
+      .eq('notification_id', n.notification_id);
+    window.dispatchEvent(new CustomEvent('notifications:changed'));
+  }
+  setActiveDropdown(null);
+  navigate(`/notifications?open=${n.notification_id}`);
+};
 
   const markAllRead = async () => {
     const unreadIds = notifications.filter((n) => !n.is_read).map((n) => n.notification_id);
