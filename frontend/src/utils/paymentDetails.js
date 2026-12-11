@@ -47,3 +47,35 @@ export const getPaymentState = (booking, now = Date.now()) => {
       return 'closed';
   }
 };
+
+// Only send users to HitPay's own checkout over https, never to a link that
+// came from anywhere else.
+export const isHitPayCheckoutUrl = (value) => {
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === 'https:' &&
+      (url.hostname === 'hit-pay.com' || url.hostname.endsWith('.hit-pay.com'))
+    );
+  } catch {
+    return false;
+  }
+};
+
+// Message for when HitPay sends the user back to our page. The status in the
+// return link is only a hint, not proof of payment, so it only changes wording.
+export const getReturnNotice = (status) => {
+  if (status === 'completed') {
+    return {
+      tone: 'info',
+      text: "Thank you. We're confirming your payment with HitPay. This can take a moment, so refresh this page shortly.",
+    };
+  }
+  if (status === 'failed' || status === 'canceled' || status === 'cancelled') {
+    return {
+      tone: 'warning',
+      text: 'Your payment was not completed. You can try again below before the deadline.',
+    };
+  }
+  return null;
+};

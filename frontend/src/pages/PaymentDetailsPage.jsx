@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import TopNavbar from '../components/TopNavbar';
 import ProfileModal from '../components/ProfileModal';
 import { supabase } from '../supabaseClient';
+import API_BASE_URL from '../config/api';
 import {
   calculateAmountDue,
   formatTimeRemaining,
   getPaymentState,
+  getReturnNotice,
   getTimeRemaining,
+  isHitPayCheckoutUrl,
 } from '../utils/paymentDetails';
 
 const DATE_FMT = new Intl.DateTimeFormat('en-MY', {
@@ -49,6 +52,7 @@ function Row({ label, children }) {
 
 export default function PaymentDetailsPage() {
   const { bookingId } = useParams();
+  const [searchParams] = useSearchParams();
 
   const [booking, setBooking] = useState(null);
   const [role, setRole] = useState('student');
@@ -56,6 +60,9 @@ export default function PaymentDetailsPage() {
   const [error, setError] = useState('');
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const [paying, setPaying] = useState(false);
+  const [payError, setPayError] = useState('');
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -96,7 +103,7 @@ export default function PaymentDetailsPage() {
     })();
 
     return () => { cancelled = true; };
-  }, [bookingId]);
+  }, [bookingId, refreshKey]);
 
   // Tick once a second while there is a deadline to count down to.
   const hasDeadline = Boolean(booking?.payment_deadline);
@@ -105,6 +112,44 @@ export default function PaymentDetailsPage() {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [hasDeadline]);
+
+  const handlePay = async () => {
+    setPayError('');
+    setPaying(true);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        throw new Error('Your session has expired. Please log in again.');
+      }
+
+      const response = await fetch(`${API_BASE_URL}/api/payments/create`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ bookingId }),
+      });
+      const body = await response.json().catch(() => ({}));
+
+      if (!response.ok || !body.success) {
+        throw new Error(body.error || 'Unable to start payment. Please try again.');
+      }
+      if (!isHitPayCheckoutUrl(body.paymentUrl)) {
+        throw new Error('Unable to start payment. Please try again.');
+      }
+
+      // Leave the button disabled while the browser moves to HitPay.
+      window.location.assign(body.paymentUrl);
+    } catch (err) {
+      setPayError(
+        err instanceof TypeError
+          ? 'Cannot reach the payment server. Please try again.'
+          : err.message
+      );
+      setPaying(false);
+    }
+  };
 
   const shell = (content) => (
     <div className="min-h-screen bg-[#F6F4F5] font-inter text-[#1F1A1C]">
@@ -146,6 +191,7 @@ export default function PaymentDetailsPage() {
   const start = new Date(booking.start_time);
   const end = new Date(booking.end_time);
   const showDeadline = state === 'payable' || state === 'deadline_passed';
+  const notice = state === 'payable' ? getReturnNotice(searchParams.get('status')) : null;
 
   return shell(
     <div className="mx-auto max-w-[640px]">
@@ -158,6 +204,28 @@ export default function PaymentDetailsPage() {
           {badge.label}
         </span>
       </div>
+
+      {notice && (
+        <div
+          role="status"
+          className={`mt-6 rounded-xl border p-4 text-[13px] ${
+            notice.tone === 'info'
+              ? 'border-blue-300 bg-blue-50 text-blue-900'
+              : 'border-amber-300 bg-amber-50 text-amber-900'
+          }`}
+        >
+          <p>{notice.text}</p>
+          {notice.tone === 'info' && (
+            <button
+              type="button"
+              onClick={() => setRefreshKey((k) => k + 1)}
+              className="mt-2 font-semibold underline cursor-pointer"
+            >
+              Refresh status
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Amount due */}
       <div className="mt-8 rounded-xl border border-[#E3DEE0] bg-white p-6">
@@ -213,6 +281,30 @@ export default function PaymentDetailsPage() {
         </div>
       )}
 
+      {state === 'payable' && (
+        <div className="mt-6">
+          {payError && (
+            <p
+              role="alert"
+              className="mb-3 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-[13px] text-red-800"
+            >
+              {payError}
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={handlePay}
+            disabled={paying}
+            className="w-full rounded-lg bg-[#7A1F3D] px-5 py-3.5 text-[14px] font-semibold text-white hover:bg-[#651830] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+          >
+            {paying ? 'Redirecting to HitPay…' : `Pay RM${total} now`}
+          </button>
+          <p className="mt-2 text-center text-[11px] text-[#6B6468]">
+            You will be taken to HitPay's secure checkout page to pay.
+          </p>
+        </div>
+      )}
+
       {MESSAGES[state] && (
         <div className="mt-6 rounded-xl border border-[#E3DEE0] bg-white p-6 text-[13px] text-[#6B6468]">
           {MESSAGES[state]}
@@ -236,12 +328,6 @@ export default function PaymentDetailsPage() {
           {booking.purpose && <Row label="Purpose">{booking.purpose}</Row>}
         </dl>
       </div>
-
-      {state === 'payable' && (
-        <p className="mt-6 text-center text-[12px] text-[#6B6468]">
-          Online payment is being set up. You will be able to pay from this page shortly.
-        </p>
-      )}
 
       <div className="mt-8 flex justify-center">
         <Link
