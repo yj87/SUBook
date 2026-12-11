@@ -82,6 +82,12 @@ useEffect(() => {
   };
 }, [loadNotifications]);
 
+  useEffect(() => {
+    const handler = () => loadNotifications();
+    window.addEventListener('notifications:changed', handler);
+    return () => window.removeEventListener('notifications:changed', handler);
+  }, [loadNotifications]);
+
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
   const handleOpenNotification = async (n) => {

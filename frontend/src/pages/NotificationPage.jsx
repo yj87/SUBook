@@ -139,33 +139,36 @@ export default function NotificationPage() {
   );
 
   // ── Actions ──────────────────────────────────────────────────────
-  const markRead = async (notification_id) => {
+const markRead = async (notification_id) => {
+  setItems((prev) =>
+    prev.map((n) => (n.notification_id === notification_id ? { ...n, is_read: true } : n))
+  );
+  const { error: upErr } = await supabase
+    .from('notifications')
+    .update({ is_read: true })
+    .eq('notification_id', notification_id);
+  if (upErr) {
     setItems((prev) =>
-      prev.map((n) => (n.notification_id === notification_id ? { ...n, is_read: true } : n))
+      prev.map((n) => (n.notification_id === notification_id ? { ...n, is_read: false } : n))
     );
-    const { error: upErr } = await supabase
-      .from('notifications')
-      .update({ is_read: true })
-      .eq('notification_id', notification_id);
-    if (upErr) {
-      setItems((prev) =>
-        prev.map((n) => (n.notification_id === notification_id ? { ...n, is_read: false } : n))
-      );
-    }
-  };
+    return;
+  }
+  window.dispatchEvent(new CustomEvent('notifications:changed'));
+};
 
-  const markAllRead = async () => {
-    const unreadIds = items.filter((n) => !n.is_read).map((n) => n.notification_id);
-    if (unreadIds.length === 0) return;
-    setActing(true);
-    setItems((prev) => prev.map((n) => ({ ...n, is_read: true })));
-    const { error: upErr } = await supabase
-      .from('notifications')
-      .update({ is_read: true })
-      .in('notification_id', unreadIds);
-    if (upErr) setError(upErr.message);
-    setActing(false);
-  };
+const markAllRead = async () => {
+  const unreadIds = items.filter((n) => !n.is_read).map((n) => n.notification_id);
+  if (unreadIds.length === 0) return;
+  setActing(true);
+  setItems((prev) => prev.map((n) => ({ ...n, is_read: true })));
+  const { error: upErr } = await supabase
+    .from('notifications')
+    .update({ is_read: true })
+    .in('notification_id', unreadIds);
+  if (upErr) setError(upErr.message);
+  setActing(false);
+  if (!upErr) window.dispatchEvent(new CustomEvent('notifications:changed'));
+};
 
   const handleViewDetails = async (n) => {
     if (!n.is_read) await markRead(n.notification_id);
