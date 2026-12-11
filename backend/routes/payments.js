@@ -25,6 +25,21 @@ const fail = (res, status, error) => res.status(status).json({ success: false, e
 // Add amounts in cents to avoid floating point errors.
 const toCents = (value) => Math.round(Number(value || 0) * 100);
 
+// The page HitPay sends the user back to after paying.
+// Needs FRONTEND_URL (e.g. http://localhost:5173); returns undefined if it is missing or not http(s).
+function buildReturnUrl(bookingId) {
+  const base = process.env.FRONTEND_URL;
+  if (!base) return undefined;
+
+  try {
+    const url = new URL(base);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
+    return `${url.origin}/booking/${bookingId}/payment`;
+  } catch {
+    return undefined;
+  }
+}
+
 // POST /api/payments/create
 // Returns a HitPay checkout link for the caller's own approved booking.
 router.post('/create', requireUser, async (req, res) => {
@@ -72,6 +87,7 @@ router.post('/create', requireUser, async (req, res) => {
         amount: (cents / 100).toFixed(2),
         referenceNumber: booking.booking_id,
         purpose: `SUBook booking ${booking.booking_ref || booking.booking_id}`,
+        redirectUrl: buildReturnUrl(booking.booking_id),
       });
     } catch (hitpayError) {
       console.error('HitPay error:', hitpayError.message);

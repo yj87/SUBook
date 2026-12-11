@@ -4,6 +4,8 @@ import {
   getPaymentState,
   getTimeRemaining,
   formatTimeRemaining,
+  isHitPayCheckoutUrl,
+  getReturnNotice,
 } from './paymentDetails';
 
 const NOW = new Date('2026-12-10T10:00:00Z').getTime();
@@ -81,5 +83,49 @@ describe('getPaymentState', () => {
 
   it.each(['rejected', 'expired', 'cancelled', 'something_else'])('is closed for %s', (status) => {
     expect(getPaymentState(booking(status), NOW)).toBe('closed');
+  });
+});
+
+describe('isHitPayCheckoutUrl', () => {
+  it.each([
+    'https://checkout.sandbox.hit-pay.com/payment-request/@subook-3/abc/checkout',
+    'https://securecheckout.hit-pay.com/payment-request/@shop/abc',
+    'https://hit-pay.com/pay',
+  ])('accepts %s', (url) => {
+    expect(isHitPayCheckoutUrl(url)).toBe(true);
+  });
+
+  it.each([
+    'http://checkout.sandbox.hit-pay.com/x',
+    'https://evil.com/hit-pay.com',
+    'https://hit-pay.com.evil.com/x',
+    'https://nothit-pay.com/x',
+    'javascript:alert(1)',
+    'not a url',
+    '',
+    null,
+    undefined,
+  ])('rejects %s', (url) => {
+    expect(isHitPayCheckoutUrl(url)).toBe(false);
+  });
+});
+
+describe('getReturnNotice', () => {
+  it('says the payment is being confirmed after a completed payment', () => {
+    expect(getReturnNotice('completed')).toEqual({
+      tone: 'info',
+      text: expect.stringMatching(/confirming your payment/i),
+    });
+  });
+
+  it.each(['failed', 'canceled', 'cancelled'])('says payment was not completed for %s', (status) => {
+    expect(getReturnNotice(status)).toEqual({
+      tone: 'warning',
+      text: expect.stringMatching(/not completed/i),
+    });
+  });
+
+  it.each([null, undefined, '', 'pending', 'whatever'])('shows nothing for %s', (status) => {
+    expect(getReturnNotice(status)).toBeNull();
   });
 });
