@@ -621,14 +621,14 @@ const handleSendReminder = async () => {
   };
 
   return (
-    <div className="flex h-screen bg-[#F6F4F5] overflow-hidden relative">
+    <div className="flex flex-col md:flex-row min-h-screen md:h-screen bg-[#F6F4F5] md:overflow-hidden relative">
       <MPPSidebar
         isMobileMenuOpen={isMobileMenuOpen}
         setIsMobileMenuOpen={setIsMobileMenuOpen}
         setIsProfileOpen={setIsProfileOpen}
       />
 
-       <main className="flex-1 min-w-0 p-4 md:p-10 h-full overflow-hidden flex flex-col">
+       <main className="flex-1 min-w-0 p-4 md:p-10 flex flex-col md:h-full md:overflow-hidden">
         <div className="flex items-center gap-3 md:hidden mb-6 shrink-0">
           <button className="text-[#1F1A1C] p-1 -ml-1 cursor-pointer" onClick={() => setIsMobileMenuOpen(true)}>
             <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -651,9 +651,9 @@ const handleSendReminder = async () => {
             No active booking requests at the moment. You're all caught up!
           </div>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-10 items-stretch flex-1 min-h-0">
+          <div className="flex flex-col lg:grid lg:grid-cols-[320px_1fr] gap-6 lg:gap-10 lg:items-stretch flex-1 min-h-0">
             {/* LEFT LIST */}
-            <div className="h-full min-h-0">
+            <div className="h-[60vh] lg:h-full lg:min-h-0 shrink-0 lg:shrink">
               <div className="rounded-xl border border-[#E3DEE0] bg-white flex flex-col h-full overflow-hidden">
               {/* STICKY HEADER (Search & Filters) */}
               <div className="shrink-0 bg-white p-4 border-b border-[#E3DEE0] rounded-t-xl z-10">
@@ -757,7 +757,7 @@ const handleSendReminder = async () => {
 
             {/* RIGHT DETAILS */}
             {selectedRequest && (
-              <div className="rounded-xl border border-[#E3DEE0] bg-white p-6 md:p-8 w-full max-w-5xl h-full overflow-y-auto">
+              <div className="rounded-xl border border-[#E3DEE0] bg-white p-6 md:p-8 w-full max-w-5xl h-auto lg:h-full lg:overflow-y-auto">
                 <div className="mb-6">
                   <h2 className="text-xl font-bold text-[#1F1A1C]">
                     {selectedRequest.booking_ref} – {selectedRequest.venues?.venue_name}
