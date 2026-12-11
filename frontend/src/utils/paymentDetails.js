@@ -30,7 +30,7 @@ export const formatTimeRemaining = ({ expired, hours, minutes, seconds }) => {
   return `${minutes}m ${String(seconds).padStart(2, '0')}s`;
 };
 
-// payable | deadline_passed | paid | not_approved | closed
+// payable | deadline_passed | paid | confirmed | not_approved | closed
 export const getPaymentState = (booking, now = Date.now()) => {
   switch (booking.status) {
     case 'approved_awaiting_payment': {
@@ -38,8 +38,9 @@ export const getPaymentState = (booking, now = Date.now()) => {
       return left?.expired ? 'deadline_passed' : 'payable';
     }
     case 'payment_submitted':
-    case 'confirmed':
       return 'paid';
+    case 'confirmed':
+      return 'confirmed';
     case 'pending':
     case 'pending_approval':
       return 'not_approved';
