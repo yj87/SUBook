@@ -73,8 +73,12 @@ describe('getPaymentState', () => {
     expect(getPaymentState(booking('approved_awaiting_payment', hoursFromNow(-1)), NOW)).toBe('deadline_passed');
   });
 
-  it.each(['payment_submitted', 'confirmed'])('is paid for %s', (status) => {
-    expect(getPaymentState(booking(status), NOW)).toBe('paid');
+  it('is paid once the payment is submitted', () => {
+    expect(getPaymentState(booking('payment_submitted'), NOW)).toBe('paid');
+  });
+
+  it('is confirmed once the booking is confirmed', () => {
+    expect(getPaymentState(booking('confirmed'), NOW)).toBe('confirmed');
   });
 
   it.each(['pending', 'pending_approval'])('is not_approved for %s', (status) => {

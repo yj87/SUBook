@@ -28,6 +28,7 @@ const BADGES = {
   payable: { label: 'Awaiting payment', bg: '#FEE2E2', text: '#991B1B' },
   deadline_passed: { label: 'Deadline passed', bg: '#E5E7EB', text: '#374151' },
   paid: { label: 'Payment received', bg: '#E6F4EA', text: '#17703A' },
+  confirmed: { label: 'Booking confirmed', bg: '#E6F4EA', text: '#17703A' },
   not_approved: { label: 'Pending approval', bg: '#FFF3CD', text: '#8A6D00' },
   closed: { label: 'Not payable', bg: '#E5E7EB', text: '#374151' },
 };
@@ -40,6 +41,11 @@ const MESSAGES = {
     'This booking has not been approved yet. You can pay once MPP approves it, and you will be notified.',
   closed: 'This booking can no longer be paid.',
 };
+
+// After coming back from HitPay the booking is confirmed by HitPay's webhook a moment later,
+// so the page re-checks by itself for a short while.
+const POLL_INTERVAL_MS = 3000;
+const MAX_POLLS = 20;
 
 function Row({ label, children }) {
   return (
@@ -104,6 +110,22 @@ export default function PaymentDetailsPage() {
 
     return () => { cancelled = true; };
   }, [bookingId, refreshKey]);
+
+  const waitingForConfirmation =
+    booking?.status === 'approved_awaiting_payment' && searchParams.get('status') === 'completed';
+  useEffect(() => {
+    if (!waitingForConfirmation) return undefined;
+    let polls = 0;
+    const timer = setInterval(() => {
+      polls += 1;
+      if (polls > MAX_POLLS) {
+        clearInterval(timer);
+        return;
+      }
+      setRefreshKey((k) => k + 1);
+    }, POLL_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [waitingForConfirmation]);
 
   // Tick once a second while there is a deadline to count down to.
   const hasDeadline = Boolean(booking?.payment_deadline);
@@ -204,6 +226,16 @@ export default function PaymentDetailsPage() {
           {badge.label}
         </span>
       </div>
+
+      {state === 'confirmed' && (
+        <div
+          role="status"
+          className="mt-6 rounded-xl border border-green-300 bg-green-50 p-4 text-[13px] text-green-900"
+        >
+          <p className="text-base font-bold">Payment successful</p>
+          <p className="mt-1">Your booking is confirmed. There is nothing more to pay.</p>
+        </div>
+      )}
 
       {notice && (
         <div
