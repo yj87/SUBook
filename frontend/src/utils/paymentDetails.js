@@ -68,7 +68,7 @@ export const getReturnNotice = (status) => {
   if (status === 'completed') {
     return {
       tone: 'info',
-      text: "Thank you. We're confirming your payment with HitPay. This can take a moment, so refresh this page shortly.",
+      text: "Thank you. We're confirming your payment with HitPay. This can take a moment, so refresh this page shortly. Please don't pay again.",
     };
   }
   if (status === 'failed' || status === 'canceled' || status === 'cancelled') {

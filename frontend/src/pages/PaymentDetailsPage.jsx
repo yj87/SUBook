@@ -281,7 +281,8 @@ export default function PaymentDetailsPage() {
         </div>
       )}
 
-      {state === 'payable' && (
+      {/* Hidden while a just-completed payment is being confirmed, so it can't be paid twice. */}
+      {state === 'payable' && notice?.tone !== 'info' && (
         <div className="mt-6">
           {payError && (
             <p
