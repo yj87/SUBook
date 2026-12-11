@@ -49,38 +49,38 @@ export default function TopNavbar({ role, onProfileOpen }) {
     }
   }, []);
 
-  useEffect(() => {
-    let channel = null;
-    let cancelled = false;
+useEffect(() => {
+  let channel = null;
+  let cancelled = false;
 
-    (async () => {
-      await loadNotifications();
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user || cancelled) return;
+  (async () => {
+    await loadNotifications();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user || cancelled) return;
 
-      channel = supabase
-        .channel(`topnav-notifications-${user.id}-${Math.random().toString(36).slice(2)}`)
-        .on(
-          'postgres_changes',
-          { event: 'INSERT', schema: 'public', table: 'notifications', filter: `profile_id=eq.${user.id}` },
-          () => loadNotifications()
-        )
-        .on(
-          'postgres_changes',
-          { event: 'UPDATE', schema: 'public', table: 'notifications', filter: `profile_id=eq.${user.id}` },
-          () => loadNotifications()
-        )
-        .subscribe();
-    })();
+    channel = supabase
+      .channel(`topnav-notifications-${user.id}-${Math.random().toString(36).slice(2)}`)
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'notifications', filter: `profile_id=eq.${user.id}` },
+        () => loadNotifications()
+      )
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'notifications', filter: `profile_id=eq.${user.id}` },
+        () => loadNotifications()
+      )
+      .subscribe();
+  })();
 
-    return () => {
-      cancelled = true;
-      if (channel) {
-        supabase.removeChannel(channel);
-        channel = null;
-      }
-    };
-  }, [loadNotifications]);
+  return () => {
+    cancelled = true;
+    if (channel) {
+      supabase.removeChannel(channel);
+      channel = null;
+    }
+  };
+}, [loadNotifications]);
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 

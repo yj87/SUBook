@@ -32,8 +32,9 @@ export default function NotificationPage() {
   const [filter, setFilter] = useState('all'); // all | unread
   const [acting, setActing] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [selected, setSelected] = useState(null); // notification for the modal
 
-  // ── Resolve role from the authenticated user ─────────────────────
+  // ── Resolve role ─────────────────────────────────────────────────
   useEffect(() => {
     let cancelled = false;
     const loadRole = async () => {
@@ -166,165 +167,238 @@ export default function NotificationPage() {
     setActing(false);
   };
 
-  const handleOpen = async (n) => {
+  const handleViewDetails = async (n) => {
     if (!n.is_read) await markRead(n.notification_id);
-    if (n.booking_id) navigate(`/booking/${n.booking_id}`);
+    setSelected(n);
   };
 
   return (
-    <div className="flex flex-col min-h-screen bg-[#F6F4F5]">
-      {/* TopNavbar — only render once role is known so the label/dropdown is correct */}
+    <div className="min-h-screen bg-[#F6F4F5] font-inter text-[#1F1A1C]">
       {role ? (
         <TopNavbar role={role} onProfileOpen={setIsProfileOpen} />
       ) : (
         <div className="h-16 w-full bg-white border-b border-[#E3DEE0]" />
       )}
 
-      <main className="flex-1 w-full max-w-4xl mx-auto px-4 md:px-10 py-8">
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-2xl md:text-[28px] font-bold text-[#1F1A1C]">
-              Notifications
-              {unreadCount > 0 && (
-                <span className="ml-2 inline-flex items-center justify-center rounded-full bg-[#7A1F3D] px-2 py-0.5 text-xs font-semibold text-white align-middle">
-                  {unreadCount}
-                </span>
-              )}
-            </h1>
-            <p className="text-sm text-[#6B6468]">
-              Stay up to date with your venue bookings and event activity.
-            </p>
-          </div>
+      <main className="mx-auto max-w-[1280px] px-5 pb-24 pt-7 sm:px-[60px]">
+        <h1 className="text-[28px] font-bold">Notifications</h1>
+        <p className="mt-1 text-sm text-[#6B6468]">
+          Stay up to date with your venue bookings and event activity.
+        </p>
 
-          <div className="flex items-center gap-2">
-            <div className="inline-flex rounded-lg border border-[#E3DEE0] bg-white p-0.5">
-              <button
-                onClick={() => setFilter('all')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
-                  filter === 'all' ? 'bg-[#F6E9EE] text-[#7A1F3D]' : 'text-[#6B6468]'
-                }`}
-              >
-                All
-              </button>
-              <button
-                onClick={() => setFilter('unread')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
-                  filter === 'unread' ? 'bg-[#F6E9EE] text-[#7A1F3D]' : 'text-[#6B6468]'
-                }`}
-              >
-                Unread ({unreadCount})
-              </button>
-            </div>
+        {/* Filters row */}
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex rounded-lg border border-[#E3DEE0] bg-white p-0.5">
             <button
-              onClick={markAllRead}
-              disabled={acting || unreadCount === 0}
-              className="rounded-lg border border-[#E3DEE0] bg-white px-3 py-2 text-xs font-semibold text-[#1F1A1C] hover:bg-gray-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+              onClick={() => setFilter('all')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
+                filter === 'all' ? 'bg-[#F6E9EE] text-[#7A1F3D]' : 'text-[#6B6468]'
+              }`}
             >
-              Mark all as read
+              All
+            </button>
+            <button
+              onClick={() => setFilter('unread')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${
+                filter === 'unread' ? 'bg-[#F6E9EE] text-[#7A1F3D]' : 'text-[#6B6468]'
+              }`}
+            >
+              Unread ({unreadCount})
             </button>
           </div>
+          <button
+            onClick={markAllRead}
+            disabled={acting || unreadCount === 0}
+            className="rounded-lg border border-[#E3DEE0] bg-white px-3 py-2 text-xs font-semibold text-[#1F1A1C] hover:bg-gray-50 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+          >
+            Mark all as read
+          </button>
         </div>
 
-        <div className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
-          {/* Inbox header */}
-          <div className="flex py-[13px] px-6 justify-between items-center bg-[rgba(122,31,61,0.21)]">
-            <p className="text-[#1F1A1C] text-base font-semibold leading-[22px]">Inbox</p>
-            <div className="flex py-1 px-2.5 items-center rounded-[99px]">
-              <p className="text-[#7A1F3D] text-xs font-semibold leading-4">
-                {unreadCount} unread
-              </p>
-            </div>
-          </div>
-
-          {/* List */}
-          {loading ? (
-            <p className="px-6 py-8 text-sm text-[#6B6468]">Loading notifications…</p>
-          ) : error ? (
-            <div className="m-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">{error}</div>
-          ) : visible.length === 0 ? (
-            <p className="px-6 py-10 text-sm text-[#6B6468] italic text-center">
-              {filter === 'unread'
-                ? "You're all caught up — no unread notifications."
-                : 'No notifications yet.'}
-            </p>
-          ) : (
-            <ul className="divide-y divide-[#E3DEE0]">
-              {visible.map((n) => (
-                <li key={n.notification_id}>
-                  <button
-                    onClick={() => handleOpen(n)}
-                    className={`w-full flex py-[19px] px-6 items-center gap-4 text-left cursor-pointer transition-colors ${
-                      !n.is_read ? 'bg-[#FFF]' : 'bg-[#FAF9FA] hover:bg-[#FAF8F9]'
-                    }`}
-                  >
-                    {/* Icon */}
-                    <div className={`flex justify-center items-center rounded-[10px] w-11 h-11 shrink-0 ${
-                      !n.is_read ? 'bg-[#F6E9EE]' : 'bg-[#F3EEF0]'
-                    }`}>
-                      <svg width="22" height="22" viewBox="0 0 22 22" fill="none">
-                        <path
-                          d="M10.0833 11.9166H11V15.5833M14.6667 1.83325V4.58325M2.75 8.24992H19.25M7.33333 1.83325V4.58325M4.58333 2.74992H17.4167C18.4292 2.74992 19.25 3.57073 19.25 4.58325V17.4166C19.25 18.4291 18.4292 19.2499 17.4167 19.2499H4.58333C3.57081 19.2499 2.75 18.4291 2.75 17.4166V4.58325C2.75 3.57073 3.57081 2.74992 4.58333 2.74992Z"
-                          strokeWidth="1.83333"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          stroke={!n.is_read ? '#7A1F3D' : '#1F1A1C'}
-                        />
-                      </svg>
-                    </div>
-
-                    {/* Body */}
-                    <div className="flex flex-col items-start gap-[5px] flex-1 min-w-0">
-                      <div className="flex items-center gap-2.5 flex-wrap">
-                        <p className={`text-[#1F1A1C] text-base leading-[22px] ${!n.is_read ? 'font-bold' : 'font-semibold'}`}>
-                          {n.title}
-                        </p>
-                        {!n.is_read && (
-                          <span className="flex py-1 px-2.5 items-center rounded-[99px] bg-[#7A1F3D]">
-                            <span className="text-[#FFF] text-xs font-semibold leading-4">Unread</span>
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[#6B6468] text-sm leading-5 w-full line-clamp-2">{n.message}</p>
-                      {n.booking?.booking_ref && (
-                        <p className="text-[11px] text-[#7A1F3D] font-semibold">
-                          {n.booking.booking_ref}
-                          {n.booking.event_name ? ` · ${n.booking.event_name}` : ''}
-                        </p>
-                      )}
-                    </div>
-
-                    {/* Right side */}
-                    <div className="flex flex-col items-end gap-1 shrink-0">
-                      <p className="text-[#6B6468] text-[13px] leading-[18px]" title={fmtDateTime(n.created_at)}>
-                        {timeAgo(n.created_at)}
-                      </p>
-                      {n.booking_id && (
-                        <div className="flex items-center gap-1">
-                          <p className="text-[#7A1F3D] text-[13px] font-semibold leading-[18px]">
-                            View details
-                          </p>
-                          <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-                            <path d="M6 12L10 8L6 4" strokeWidth="1.7" strokeLinecap="round" stroke="#7A1F3D" />
-                          </svg>
-                        </div>
-                      )}
-                    </div>
-                  </button>
-                </li>
-              ))}
-            </ul>
+        {/* Notifications table */}
+        <div className="mt-6 overflow-hidden rounded-xl border border-[#E3DEE0] bg-white">
+          {loading && (
+            <p className="p-6 text-center text-sm text-[#6B6468]">Loading notifications…</p>
           )}
 
-          {/* Footer count */}
-          {!loading && !error && visible.length > 0 && (
-            <div className="flex py-3 px-6 items-center bg-[rgba(122,31,61,0.21)]">
-              <p className="text-[#7A1F3D] text-[13px] leading-[18px]">
-                {visible.length} notification{visible.length === 1 ? '' : 's'}
+          {!loading && error && (
+            <p className="p-6 text-center text-sm text-red-700">{error}</p>
+          )}
+
+          {!loading && !error && visible.length === 0 && (
+            <div className="p-10 text-center">
+              <p className="text-sm text-[#6B6468]">
+                {filter === 'unread'
+                  ? "You're all caught up — no unread notifications."
+                  : 'No notifications yet.'}
               </p>
+            </div>
+          )}
+
+          {!loading && !error && visible.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[800px] text-left text-sm">
+                <thead className="border-b border-[#E3DEE0] bg-[#FAF9FA]">
+                  <tr>
+                    <th className="px-6 py-3 text-xs font-semibold text-[#6B6468]">Title</th>
+                    <th className="px-6 py-3 text-xs font-semibold text-[#6B6468]">Message</th>
+                    <th className="px-6 py-3 text-xs font-semibold text-[#6B6468]">Related Booking</th>
+                    <th className="px-6 py-3 text-xs font-semibold text-[#6B6468]">Received</th>
+                    <th className="px-6 py-3 text-xs font-semibold text-[#6B6468]">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visible.map((n) => {
+                    const isUnread = !n.is_read;
+                    return (
+                      <tr
+                        key={n.notification_id}
+                        className={`border-b border-[#E3DEE0] last:border-b-0 ${
+                          isUnread ? 'bg-[#FDF6F9]' : 'bg-white'
+                        }`}
+                      >
+                        <td className="px-6 py-4">
+                          <p className={`text-[#1F1A1C] ${isUnread ? 'font-bold' : 'font-semibold'}`}>
+                            {n.title}
+                          </p>
+                        </td>
+                        <td className="px-6 py-4">
+                          <p className="text-[#6B6468] line-clamp-2 max-w-[360px]">{n.message}</p>
+                        </td>
+                        <td className="px-6 py-4">
+                          {n.booking?.booking_ref ? (
+                            <>
+                              <p className="font-mono text-xs font-semibold text-[#7A1F3D]">
+                                {n.booking.booking_ref}
+                              </p>
+                              {n.booking.event_name && (
+                                <p className="mt-0.5 text-xs text-[#6B6468] truncate max-w-[200px]">
+                                  {n.booking.event_name}
+                                </p>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-xs text-[#6B6468]">—</span>
+                          )}
+                        </td>
+                        <td className="px-6 py-4 text-[#6B6468]">
+                          <p className="text-[#1F1A1C]">{timeAgo(n.created_at)}</p>
+                          <p className="mt-0.5 text-xs" title={fmtDateTime(n.created_at)}>
+                            {fmtDateTime(n.created_at)}
+                          </p>
+                        </td>
+                        <td className="px-6 py-4">
+                          <div className="flex items-center gap-2">
+                            <button
+                              onClick={() => handleViewDetails(n)}
+                              className="cursor-pointer whitespace-nowrap rounded-lg bg-[#7A1F3D] px-4 py-2 text-xs font-semibold text-white hover:bg-[#651830]"
+                            >
+                              View Details
+                            </button>
+                            {isUnread && !n.booking_id && (
+                              <button
+                                onClick={() => markRead(n.notification_id)}
+                                className="whitespace-nowrap rounded-lg bg-[#D9D9D9] px-4 py-2 text-xs font-semibold text-[rgba(31,26,28,0.82)] hover:bg-gray-300 cursor-pointer"
+                              >
+                                Mark as Read
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
       </main>
+
+      {/* Notification Details Modal */}
+      {selected && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+          onClick={() => setSelected(null)}
+          onKeyDown={(e) => e.key === 'Escape' && setSelected(null)}
+          tabIndex={-1}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl bg-white shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="notification-details-title"
+          >
+            <div className="flex items-start justify-between border-b border-[#E3DEE0] bg-[#FAF9FA] p-5">
+              <div>
+                <h2 id="notification-details-title" className="text-lg font-bold text-[#1F1A1C]">
+                  Notification Details
+                </h2>
+                <p className="mt-1 text-xs text-[#6B6468]">
+                  Received {fmtDateTime(selected.created_at)}
+                </p>
+              </div>
+              <button
+                onClick={() => setSelected(null)}
+                className="rounded-full p-1 text-[#6B6468] hover:bg-white hover:text-[#A12632] cursor-pointer"
+                aria-label="Close"
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                  <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#6B6468]">Title</p>
+                <p className="mt-1 text-base font-bold text-[#1F1A1C]">{selected.title}</p>
+              </div>
+
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#6B6468]">Message</p>
+                <p className="mt-1 text-sm leading-relaxed text-[#1F1A1C] whitespace-pre-wrap">
+                  {selected.message}
+                </p>
+              </div>
+
+              {selected.booking?.booking_ref && (
+                <div className="rounded-lg border border-[#E3DEE0] bg-[#FAF9FA] p-3">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-[#6B6468]">Related Booking</p>
+                  <p className="mt-1 font-mono text-sm font-semibold text-[#7A1F3D]">
+                    {selected.booking.booking_ref}
+                  </p>
+                  {selected.booking.event_name && (
+                    <p className="mt-0.5 text-sm text-[#1F1A1C]">{selected.booking.event_name}</p>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="flex gap-3 border-t border-[#E3DEE0] bg-white p-4">
+              <button
+                onClick={() => setSelected(null)}
+                className="flex-1 rounded-lg border border-[#E3DEE0] bg-white py-2.5 text-sm font-semibold text-[#1F1A1C] hover:bg-gray-50 cursor-pointer"
+              >
+                Close
+              </button>
+              {selected.booking_id && (
+                <button
+                  onClick={() => {
+                    const id = selected.booking_id;
+                    setSelected(null);
+                    navigate(`/booking/${id}`);
+                  }}
+                  className="flex-1 rounded-lg bg-[#7A1F3D] py-2.5 text-sm font-semibold text-white hover:bg-[#651830] cursor-pointer"
+                >
+                  Go to Booking Details
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <ProfileModal isOpen={isProfileOpen} onClose={() => setIsProfileOpen(false)} />
     </div>
