@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import express from 'express';
 import { createClient } from '@supabase/supabase-js';
 import ws from 'ws';
@@ -104,6 +105,124 @@ router.post('/create', requireUser, async (req, res) => {
   } catch (error) {
     console.error('Create payment error:', error);
     return fail(res, 500, 'Unable to start payment');
+  }
+});
+
+// HitPay signs the exact bytes it sends (HMAC-SHA256, hex, key = the account salt).
+function signatureMatches(rawBody, header, salt) {
+  if (!Buffer.isBuffer(rawBody) || typeof header !== 'string' || !/^[0-9a-f]{64}$/i.test(header)) {
+    return false;
+  }
+  const expected = crypto.createHmac('sha256', salt).update(rawBody).digest();
+  return crypto.timingSafeEqual(expected, Buffer.from(header, 'hex'));
+}
+
+// POST /api/payments/webhook
+// Called by HitPay (not by the browser). Records the payment for staff to verify.
+// It never marks a payment verified or confirms a booking: that is a staff decision.
+router.post('/webhook', async (req, res) => {
+  const salt = process.env.HITPAY_SALT;
+  if (!salt) {
+    return fail(res, 503, 'Webhook is not configured');
+  }
+
+  if (!signatureMatches(req.rawBody, req.get('Hitpay-Signature'), salt)) {
+    return fail(res, 401, 'Invalid signature');
+  }
+
+  const event = req.body || {};
+  const succeeded = Array.isArray(event.payments)
+    ? event.payments.find((p) => p && p.status === 'succeeded')
+    : undefined;
+  const bookingId = event.reference_number;
+  const transactionReference = succeeded && typeof succeeded.id === 'string' ? succeeded.id : null;
+
+  // Anything that is not a finished, successful payment for one of our bookings is acknowledged and ignored.
+  if (
+    req.get('Hitpay-Event-Type') !== 'completed' ||
+    event.status !== 'completed' ||
+    !transactionReference ||
+    typeof bookingId !== 'string' ||
+    !UUID_PATTERN.test(bookingId)
+  ) {
+    return res.status(200).json({ success: true, ignored: true });
+  }
+
+  try {
+    // HitPay may send the same event more than once.
+    const { data: seen, error: seenError } = await supabase
+      .from('payments')
+      .select('payment_id')
+      .eq('transaction_reference', transactionReference)
+      .maybeSingle();
+    if (seenError) throw seenError;
+    if (seen) return res.status(200).json({ success: true, duplicate: true });
+
+    const { data: booking, error: bookingError } = await supabase
+      .from('bookings')
+      .select('booking_id, status, quoted_rate, quoted_deposit')
+      .eq('booking_id', bookingId)
+      .maybeSingle();
+    if (bookingError) throw bookingError;
+
+    if (!booking) {
+      console.warn('HitPay webhook for unknown booking', bookingId, transactionReference);
+      return res.status(200).json({ success: true, ignored: true });
+    }
+
+    const paidCents = toCents(succeeded.amount);
+    const dueCents = toCents(booking.quoted_rate) + toCents(booking.quoted_deposit);
+    const currency = String(succeeded.currency || event.currency || '').toUpperCase();
+    const matches = paidCents === dueCents && currency === getHitPayConfig().currency;
+
+    const { data: earlier, error: earlierError } = await supabase
+      .from('payments')
+      .select('payment_id')
+      .eq('booking_id', bookingId);
+    if (earlierError) throw earlierError;
+
+    let moveBooking = false;
+    if (matches && booking.status === 'approved_awaiting_payment') {
+      // Only moves if nobody changed the booking in the meantime.
+      const { data: moved, error: moveError } = await supabase
+        .from('bookings')
+        .update({ status: 'payment_submitted' })
+        .eq('booking_id', bookingId)
+        .eq('status', 'approved_awaiting_payment')
+        .select('booking_id');
+      if (moveError) throw moveError;
+      moveBooking = Array.isArray(moved) && moved.length > 0;
+    }
+
+    // Booking already moved by an earlier delivery whose insert failed: this retry only needs the row.
+    const isRetry = matches && booking.status === 'payment_submitted' && (earlier || []).length === 0;
+
+    if (!moveBooking && !isRetry) {
+      console.warn('HitPay payment needs a staff review', {
+        bookingId,
+        transactionReference,
+        status: booking.status,
+        paid: (paidCents / 100).toFixed(2),
+        due: (dueCents / 100).toFixed(2),
+        currency,
+      });
+    }
+
+    const { error: insertError } = await supabase.from('payments').insert({
+      booking_id: bookingId,
+      amount: (paidCents / 100).toFixed(2),
+      payment_method: succeeded.payment_type || null,
+      payment_status: 'submitted',
+      transaction_reference: transactionReference,
+      payment_date: new Date().toISOString(),
+    });
+    if (insertError) throw insertError;
+
+    return res.status(200).json({ success: true });
+  } catch (error) {
+    console.error('HitPay webhook error:', error);
+    // 500 makes HitPay deliver the event again, so a payment is never lost.
+    return fail(res, 500, 'Unable to record payment');
   }
 });
 
