@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import TopNavbar from '../components/TopNavbar';
 import ProfileModal from '../components/ProfileModal';
 import { supabase } from '../supabaseClient';
@@ -25,6 +25,7 @@ const currency = (value) =>
 
 export default function BookingConfirmationPage() {
   const [params] = useSearchParams();
+  const navigate = useNavigate();
   const bookingId = params.get('bookingId') || '';
 
   const [booking, setBooking] = useState(null);
@@ -34,6 +35,7 @@ export default function BookingConfirmationPage() {
   const [copied, setCopied] = useState(false);
   const [role, setRole] = useState('student');
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+
   const dashboardPath =
     role === 'club_representative' ? '/club-dashboard'
     : role === 'mpp_admin' ? '/mpp-dashboard'
@@ -170,8 +172,19 @@ export default function BookingConfirmationPage() {
     <div className="min-h-screen bg-[#F6F4F5] font-inter text-[#1F1A1C]">
       <TopNavbar role={role} onProfileOpen={setIsProfileOpen} />
 
-      <main className="mx-auto max-w-[1280px] px-5 pb-24 pt-10 sm:px-[60px]">
+      <main className="mx-auto max-w-[1280px] px-5 pb-24 pt-7 sm:px-[60px]">
         <div className="mx-auto max-w-[640px]">
+          <button
+            type="button"
+            onClick={() => navigate('/booking-history')}
+            className="-ml-[calc((100%-640px)/2)] mb-5 inline-flex cursor-pointer items-center gap-1 text-sm font-medium text-[#6B6468] hover:text-[#7A1F3D] lg:-ml-0"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M19 12H5M12 19l-7-7 7-7" />
+            </svg>
+            Back
+          </button>
+
           {/* Success icon */}
           <div className="flex justify-center">
             <div className="flex h-20 w-20 items-center justify-center rounded-full bg-[#CDEFD6] shadow-sm">
@@ -209,7 +222,7 @@ export default function BookingConfirmationPage() {
             <h2 className="text-base font-bold text-[#1F1A1C]">Booking Summary</h2>
 
             <dl className="mt-4 space-y-3 text-[13px]">
-                <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start justify-between gap-3">
                 <dt className="text-[#6B6468]">Booking reference</dt>
                 <dd className="flex items-center gap-2 text-right font-mono font-semibold text-[#1F1A1C]">
                   <span>{booking.booking_ref || '—'}</span>
@@ -292,7 +305,7 @@ export default function BookingConfirmationPage() {
             <ol className="mt-4 space-y-3 text-[13px] text-[#6B6468]">
               <li className="flex gap-3">
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#FAF3F6] text-xs font-bold text-[#7A1F3D]">1</span>
-                <span>MPP will reviews your booking request.</span>
+                <span>MPP will review your booking request.</span>
               </li>
               <li className="flex gap-3">
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#FAF3F6] text-xs font-bold text-[#7A1F3D]">2</span>
@@ -303,6 +316,15 @@ export default function BookingConfirmationPage() {
                 <span>Once paid, your booking will be confirmed.</span>
               </li>
             </ol>
+
+            <div className="mt-4 flex justify-center border-t border-[#E3DEE0] pt-4">
+              <Link
+                to={`/booking/${booking.booking_id}`}
+                className="text-xs font-semibold text-[#7A1F3D] hover:underline"
+              >
+                Track your booking →
+              </Link>
+            </div>
           </div>
 
           {/* Actions */}
@@ -311,7 +333,7 @@ export default function BookingConfirmationPage() {
               to="/venues"
               className="rounded-lg border border-[#7A1F3D] bg-white px-5 py-3 text-[13px] font-semibold text-[#7A1F3D] hover:bg-[#FAF3F6]"
             >
-              Book another venue
+              Book Another Venue
             </Link>
             <Link
               to={dashboardPath}
