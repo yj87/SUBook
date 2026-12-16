@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { formatCountdown, remainingCooldownMs } from '../utils/reminderCooldown';
 import { buildBookingDetailSections } from '../utils/bookingDetails';
 import { getBookingStatusStyle } from '../utils/bookingStatusStyles';
 
@@ -12,24 +13,73 @@ const isWebLink = (value) => {
   }
 };
 
-export default function BookingDetailsModal({ booking, onClose, onGoToApproval, onSendReminder }) {
+export default function BookingDetailsModal({ booking, onClose, onGoToApproval, onSendReminder, loadLastReminderAt }) {
   // Result of the last reminder, remembered with its booking so it never shows on another booking.
   const [reminder, setReminder] = useState(null);
+  // When that booking was last reminded, and the clock the countdown runs on.
+  const [lastSent, setLastSent] = useState(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  const bookingId = booking?.booking_id;
+  const canRemind = booking?.status === 'approved_awaiting_payment' && Boolean(onSendReminder);
+
+  const refreshLastSent = async () => {
+    if (!loadLastReminderAt) return;
+    try {
+      const at = await loadLastReminderAt(booking);
+      setLastSent({ bookingId, at });
+      setNow(Date.now());
+    } catch {
+      // Without the time we can't count down; the server still refuses a reminder that is too soon.
+    }
+  };
+
+  // Opening a booking that was reminded earlier should already show the countdown.
+  useEffect(() => {
+    if (!canRemind || !loadLastReminderAt) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const at = await loadLastReminderAt(booking);
+        if (!cancelled) {
+          setLastSent({ bookingId, at });
+          setNow(Date.now());
+        }
+      } catch {
+        // Without the time we can't count down; the server still refuses a reminder that is too soon.
+      }
+    })();
+    return () => { cancelled = true; };
+    // Look up again only when a different booking is opened, not whenever the page re-renders.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bookingId, canRemind]);
+
+  const remainingMs = lastSent && lastSent.bookingId === bookingId ? remainingCooldownMs(lastSent.at, now) : 0;
+  const cooling = remainingMs > 0;
+
+  useEffect(() => {
+    if (!cooling) return undefined;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [cooling]);
 
   if (!booking) return null;
 
-  const current = reminder && reminder.bookingId === booking.booking_id ? reminder : null;
+  const current = reminder && reminder.bookingId === bookingId ? reminder : null;
   const sending = current?.state === 'sending';
 
   const handleSendReminder = async () => {
-    if (sending) return;
-    const bookingId = booking.booking_id;
+    if (sending || cooling) return;
     setReminder({ bookingId, state: 'sending' });
     try {
       await onSendReminder(booking);
       setReminder({ bookingId, state: 'sent' });
+      setLastSent({ bookingId, at: new Date().toISOString() });
+      setNow(Date.now());
     } catch (error) {
       setReminder({ bookingId, state: 'error', message: error?.message || 'Unable to send the reminder.' });
+      // Someone just sent one: start counting down from their time instead.
+      if (error?.status === 429) refreshLastSent();
     }
   };
 
@@ -110,10 +160,10 @@ export default function BookingDetailsModal({ booking, onClose, onGoToApproval, 
             <button
               type="button"
               onClick={handleSendReminder}
-              disabled={sending}
+              disabled={sending || cooling}
               className="cursor-pointer w-full rounded-lg bg-[#F2B705] px-4 py-2.5 text-sm font-semibold text-[#1F1A1C] hover:bg-yellow-500 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {sending ? 'Sending…' : 'Send Reminder'}
+              {sending ? 'Sending…' : cooling ? `Next reminder in ${formatCountdown(remainingMs)}` : 'Send Reminder'}
             </button>
             {current?.state === 'sent' && (
               <p role="status" className="mt-2 text-center text-xs font-semibold text-[#17703A]">
