@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 import BookingDetailsModal from './BookingDetailsModal';
 import { normalizeBooking } from '../utils/bookingCalendar';
 
@@ -88,5 +88,84 @@ describe('BookingDetailsModal', () => {
     cleanup();
     open(booking({ status: 'confirmed' }));
     expect(screen.queryByRole('button', { name: /go to approval page/i })).toBeNull();
+  });
+});
+
+describe('Send Reminder', () => {
+  const awaiting = () => booking({ status: 'approved_awaiting_payment' });
+  const button = () => screen.queryByRole('button', { name: /send reminder|sending/i });
+
+  it('shows for a booking awaiting payment when the page can send reminders', () => {
+    open(awaiting(), { onSendReminder: vi.fn() });
+
+    expect(button()).toBeTruthy();
+  });
+
+  it('does not show for other statuses', () => {
+    ['confirmed', 'pending_approval', 'expired', 'rejected'].forEach((status) => {
+      cleanup();
+      open(booking({ status }), { onSendReminder: vi.fn() });
+      expect(button()).toBeNull();
+    });
+  });
+
+  it('does not show on a page that cannot send reminders', () => {
+    open(awaiting());
+
+    expect(button()).toBeNull();
+  });
+
+  it('sends the reminder for that booking and says so', async () => {
+    const b = awaiting();
+    const onSendReminder = vi.fn().mockResolvedValue(undefined);
+    open(b, { onSendReminder });
+    fireEvent.click(button());
+
+    await waitFor(() => expect(screen.getByText('Reminder sent to applicant.')).toBeTruthy());
+    expect(onSendReminder).toHaveBeenCalledTimes(1);
+    expect(onSendReminder).toHaveBeenCalledWith(b);
+  });
+
+  it('cannot be clicked again while sending', async () => {
+    let finish;
+    const onSendReminder = vi.fn(() => new Promise((resolve) => { finish = resolve; }));
+    open(awaiting(), { onSendReminder });
+    fireEvent.click(button());
+
+    expect(screen.getByRole('button', { name: /sending/i }).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: /sending/i }));
+    expect(onSendReminder).toHaveBeenCalledTimes(1);
+
+    finish();
+    await waitFor(() => expect(screen.getByText('Reminder sent to applicant.')).toBeTruthy());
+  });
+
+  it('shows the reason when sending fails, and lets the admin try again', async () => {
+    const onSendReminder = vi.fn().mockRejectedValue(new Error('A reminder was already sent to this applicant in the last 6 hours'));
+    open(awaiting(), { onSendReminder });
+    fireEvent.click(button());
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('already sent');
+    expect(screen.queryByText('Reminder sent to applicant.')).toBeNull();
+    expect(button().disabled).toBe(false);
+  });
+
+  it('forgets the last result when another booking is opened', async () => {
+    const onSendReminder = vi.fn().mockResolvedValue(undefined);
+    const { rerender } = open(awaiting(), { onSendReminder });
+    fireEvent.click(button());
+    await waitFor(() => expect(screen.getByText('Reminder sent to applicant.')).toBeTruthy());
+
+    rerender(
+      <BookingDetailsModal
+        booking={booking({ booking_id: 'b2', status: 'approved_awaiting_payment' })}
+        onClose={() => {}}
+        onGoToApproval={() => {}}
+        onSendReminder={onSendReminder}
+      />,
+    );
+
+    expect(screen.queryByText('Reminder sent to applicant.')).toBeNull();
   });
 });
