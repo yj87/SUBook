@@ -21,6 +21,7 @@ const STATUS_STYLES = {
   rejected:                  { label: 'Rejected',                    bg: '#FADADD', text: '#A12632' },
   cancelled:                 { label: 'Cancelled',                   bg: '#E5E5E5', text: '#6B6468' },
   expired:                   { label: 'Expired',                     bg: '#E5E5E5', text: '#6B6468' },
+  refunded:                  { label: 'Refunded', bg: '#E5E5E5', text: '#6B6468' },
 };
 
 const STATUS_FILTERS = [

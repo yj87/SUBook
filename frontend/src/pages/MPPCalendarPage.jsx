@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import MPPSidebar from '../components/MPPSidebar';
+import BookingDetailsModal from '../components/BookingDetailsModal';
 import ProfileModal from '../components/ProfileModal';
 import { API_BASE_URL, fetchVenues } from '../config/api';
 import { assignOverlapLanes, dateKey, formatDate, formatTime, normalizeBooking } from '../utils/bookingCalendar';
@@ -38,32 +39,6 @@ const formatWeekHeading = (start, end) => {
   const year = endParts.find((part) => part.type === 'year')?.value;
   return startMonth === endMonth ? `${startMonth} ${startDay} – ${endDay}, ${year}` : `${startMonth} ${startDay} – ${endMonth} ${endDay}, ${year}`;
 };
-
-function BookingDetails({ booking, onClose }) {
-  if (!booking) return null;
-  const status = getBookingStatusStyle(booking.status);
-  return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/40 p-4" role="presentation" onMouseDown={onClose}>
-      <section className="w-full max-w-md rounded-xl bg-white p-5 shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="calendar-booking-details" onMouseDown={(event) => event.stopPropagation()}>
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-[#7A1F3D]">Booking details</p>
-            <h2 id="calendar-booking-details" className="mt-1 text-lg font-bold text-[#1F1A1C]">{booking.title}</h2>
-          </div>
-          <button type="button" onClick={onClose} className="text-2xl leading-none text-[#6B6468] cursor-pointer" aria-label="Close booking details">×</button>
-        </div>
-        <dl className="mt-5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-3 text-sm">
-          <dt className="font-semibold text-[#6B6468]">Booking Reference</dt><dd className="min-w-0 break-words text-[#1F1A1C]">{booking.booking_ref || '—'}</dd>
-          <dt className="font-semibold text-[#6B6468]">Venue</dt><dd className="text-[#1F1A1C]">{booking.venueName}</dd>
-          <dt className="font-semibold text-[#6B6468]">Date</dt><dd className="text-[#1F1A1C]">{formatDate(booking.start)}</dd>
-          <dt className="font-semibold text-[#6B6468]">Time</dt><dd className="text-[#1F1A1C]">{booking.type === 'daily' ? 'Full day' : `${formatTime(booking.start)} – ${formatTime(booking.end)}`}</dd>
-          <dt className="font-semibold text-[#6B6468]">Type</dt><dd className="text-[#1F1A1C]">{booking.type === 'daily' ? 'Full Day' : 'Hourly'}</dd>
-          <dt className="font-semibold text-[#6B6468]">Status</dt><dd className="font-semibold text-[#1F1A1C]"><span className={`mr-2 inline-block h-2 w-2 rounded-full ${status.dot}`} />{status.label}</dd>
-        </dl>
-      </section>
-    </div>
-  );
-}
 
 function BookingChip({ booking, onClick, compact = false, timeline = false }) {
   const status = getBookingStatusStyle(booking.status);
@@ -150,5 +125,5 @@ export default function MPPCalendarPage() {
     <div className="mb-5 flex flex-wrap items-center justify-between gap-4"><div className="flex rounded-lg bg-[#E3DEE0] p-1">{CALENDAR_VIEWS.map((item) => <button type="button" key={item} onClick={() => changeView(item)} className={`cursor-pointer rounded-md px-4 py-2 text-xs font-semibold capitalize ${view === item ? 'bg-[#7A1F3D] text-white' : 'text-[#6B6468]'}`}>{item}</button>)}</div><select value={venueId} onChange={(event) => setVenueId(event.target.value)} className="cursor-pointer rounded-lg border border-[#E3DEE0] bg-white px-3 py-2 text-sm text-[#1F1A1C]"><option value="">All venues</option>{venues.map((venue) => <option key={venue.venue_id} value={venue.venue_id}>{venue.venue_name}</option>)}</select></div>
     <div className="mb-4 flex items-center gap-2"><h2 className="text-lg font-bold text-[#1F1A1C]">{view === 'list' ? 'Active Bookings' : heading}</h2>{view !== 'list' && <div className="flex items-center gap-1"><button type="button" onClick={() => shift(-1)} className="cursor-pointer rounded-md bg-[#E3DEE0] px-3 py-1 text-lg leading-none" aria-label="Previous period">‹</button><button type="button" onClick={() => shift(1)} className="cursor-pointer rounded-md bg-[#E3DEE0] px-3 py-1 text-lg leading-none" aria-label="Next period">›</button></div>}</div>
     {loading && <div className="rounded-xl border border-[#E3DEE0] bg-white p-10 text-center text-sm text-[#6B6468]">Loading bookings…</div>}{!loading && error && <div className="rounded-xl border border-red-200 bg-white p-10 text-center text-sm text-red-700">{error}</div>}{!loading && !error && view === 'monthly' && <MonthlyView date={date} bookings={bookings} onSelect={setSelectedBooking} />}{!loading && !error && view === 'weekly' && <TimelineView date={date} bookings={bookings} onSelect={setSelectedBooking} />}{!loading && !error && view === 'daily' && <TimelineView date={date} bookings={bookings} onSelect={setSelectedBooking} daily />}{!loading && !error && view === 'list' && <BookingList bookings={bookings} onSelect={setSelectedBooking} />}
-  </main><ProfileModal isOpen={isProfileOpen} onClose={() => setIsProfileOpen(false)} /><BookingDetails booking={selectedBooking} onClose={() => setSelectedBooking(null)} /></div>;
+  </main><ProfileModal isOpen={isProfileOpen} onClose={() => setIsProfileOpen(false)} /><BookingDetailsModal booking={selectedBooking} onClose={() => setSelectedBooking(null)} onGoToApproval={() => {}} /></div>;
 }

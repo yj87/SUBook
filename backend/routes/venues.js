@@ -50,6 +50,7 @@ const ACTIVE_BOOKING_STATUSES = [
   'pending_approval',
   'confirmed',
   'approved_awaiting_payment',
+  'refunded',
 ];
 
 // Validate month format: YYYY-MM

@@ -50,11 +50,12 @@ const ACTIVE_BOOKING_STATUSES = [
   'pending_approval',
   'confirmed',
   'approved_awaiting_payment',
+  'refunded',
 ];
 
-const CALENDAR_BOOKING_STATUSES = ['confirmed'];
+const CALENDAR_BOOKING_STATUSES = ['confirmed','refunded'];
 
-const BOOKING_SELECT = `
+const BOOKING_FIELDS = `
   booking_id,
   booking_ref,
   event_name,
@@ -65,13 +66,47 @@ const BOOKING_SELECT = `
   date,
   updated_at,
   status,
-  venue_id,
-  venues (venue_name)
+  venue_id
 `;
 
-const MANAGEMENT_BOOKING_SELECT = `${BOOKING_SELECT},
-  profiles!bookings_profile_id_fkey (full_name, matric_no, role)
+// The MPP All Bookings popup lists everything known about a booking.
+const MANAGEMENT_BOOKING_SELECT = `${BOOKING_FIELDS},
+  expected_attendees,
+  approval_letter_url,
+  submitted_at,
+  quoted_rate,
+  quoted_deposit,
+  payment_deadline,
+  paid_at,
+  rejection_reason,
+  venues (venue_name, capacity),
+  profiles!bookings_profile_id_fkey (full_name, matric_no, role, email, phone_no)
 `;
+
+// Adds each booking's payment records (newest first) as `payments`.
+// Payments are extra detail: if they cannot be read, the bookings are still returned without them.
+async function attachPayments(bookings) {
+  const byBooking = new Map();
+  try {
+    const { data: payments, error } = await supabase
+      .from('payments')
+      .select('booking_id, payment_status, payment_method, amount, transaction_reference, payment_date, created_at')
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+
+    [...(payments || [])]
+      .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+      .forEach((p) => {
+        const list = byBooking.get(p.booking_id) || [];
+        list.push(p);
+        byBooking.set(p.booking_id, list);
+      });
+  } catch (paymentsReadError) {
+    console.error('Booking payments read error:', paymentsReadError);
+  }
+
+  return bookings.map((b) => ({ ...b, payments: byBooking.get(b.booking_id) || [] }));
+}
 
 // GET /api/bookings/calendar
 // Return every visible booking intersecting the requested Malaysia-time week.
@@ -93,7 +128,7 @@ router.get('/calendar', requireMPPAdmin, async (req, res) => {
     // were intentionally excluded because they are not confirmed.
     let query = supabase
       .from('bookings')
-      .select(BOOKING_SELECT)
+      .select(MANAGEMENT_BOOKING_SELECT)
       .lt('start_time', requestedEnd)
       .gt('end_time', requestedStart);
     if (venueId) query = query.eq('venue_id', venueId);
@@ -108,8 +143,10 @@ router.get('/calendar', requireMPPAdmin, async (req, res) => {
     }
 
     const rawBookings = data || [];
-    const bookings = rawBookings.filter((booking) =>
-      CALENDAR_BOOKING_STATUSES.includes(String(booking.status || '').trim().toLowerCase())
+    const bookings = await attachPayments(
+      rawBookings.filter((booking) =>
+        CALENDAR_BOOKING_STATUSES.includes(String(booking.status || '').trim().toLowerCase())
+      )
     );
 
     console.log('[Calendar Debug]', {
@@ -149,7 +186,9 @@ router.get('/management', requireMPPAdmin, async (req, res) => {
 
     const { data, error } = await query;
     if (error) throw error;
-    return res.status(200).json({ success: true, bookings: data || [] });
+
+    const bookings = await attachPayments(data || []);
+    return res.status(200).json({ success: true, bookings });
   } catch (error) {
     console.error('Booking management error:', error);
     return res.status(500).json({ success: false, error: 'Unable to retrieve bookings' });
@@ -909,6 +948,8 @@ router.post(
           payment_deadline,
           start_time,
           profile_id,
+          quoted_rate,
+          quoted_deposit,
           venues ( venue_name )
         `)
         .eq('booking_id', bookingId)
@@ -961,7 +1002,11 @@ router.post(
 
       const venueName = booking.venues?.venue_name || 'the venue';
 
-      const message = `Reminder: your booking ${booking.booking_ref || ''} for ${venueName} is awaiting payment. Please complete payment before ${deadlineText} to avoid automatic cancellation.`;
+      // Add in cents so values like 0.10 + 0.20 stay exact.
+      const toCents = (v) => Math.round(Number(v || 0) * 100);
+      const totalDue = ((toCents(booking.quoted_rate) + toCents(booking.quoted_deposit)) / 100).toFixed(2);
+
+      const message = `Reminder: your booking ${booking.booking_ref || ''} for ${venueName} is awaiting payment. Total due: RM${totalDue} (rental + refundable deposit). Please complete payment before ${deadlineText} to avoid automatic cancellation.`;
 
       // 5. Insert the notification
       const { data: notification, error: insertError } = await supabase
@@ -1008,5 +1053,38 @@ router.post(
     }
   }
 );
+
+// ========================================
+// GET /api/bookings/last-reminder?bookingId=...
+// MPP admin: when was the latest payment reminder sent for this booking?
+// ========================================
+
+router.get('/last-reminder', requireMPPAdmin, async (req, res) => {
+  const { bookingId } = req.query;
+
+  if (!isUUID(bookingId)) {
+    return res.status(400).json({ success: false, error: 'Valid bookingId is required' });
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from('notifications')
+      .select('created_at')
+      .eq('booking_id', bookingId)
+      .eq('title', 'Payment Reminder')
+      .order('created_at', { ascending: false })
+      .limit(1);
+
+    if (error) throw error;
+
+    return res.status(200).json({
+      success: true,
+      lastReminderAt: data && data.length > 0 ? data[0].created_at : null,
+    });
+  } catch (error) {
+    console.error('Last reminder error:', error);
+    return res.status(500).json({ success: false, error: 'Internal server error' });
+  }
+});
 
 export default router;
