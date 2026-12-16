@@ -5,6 +5,7 @@ import bookingRoutes from './routes/bookings.js';
 import venueRoutes from './routes/venues.js';
 import ocrRoutes from './routes/ocr.js';
 import paymentRoutes from './routes/payments.js';
+import chatRouter from './routes/chat.js';
 
 dotenv.config();
 
@@ -64,6 +65,7 @@ app.use('/api/bookings', bookingRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api', venueRoutes);
 app.use(ocrRoutes);
+app.use(chatRouter);
 
 const PORT = process.env.PORT || 5000;
 if (process.env.NODE_ENV !== 'test' && !process.env.VERCEL) {
