@@ -12,6 +12,13 @@ const STATUS_STYLES = {
   refunded:  { label: 'Refunded',  bg: '#E5E5E5', text: '#6B6468' },
 };
 
+const SORT_OPTIONS = [
+  { value: 'newest',       label: 'Date (Newest)' },
+  { value: 'oldest',       label: 'Date (Oldest)' },
+  { value: 'amount_desc',  label: 'Amount (High → Low)' },
+  { value: 'amount_asc',   label: 'Amount (Low → High)' },
+];
+
 const DATE_FMT = new Intl.DateTimeFormat('en-MY', {
   day: 'numeric', month: 'short', year: 'numeric',
   timeZone: 'Asia/Kuala_Lumpur',
@@ -33,6 +40,7 @@ export default function M7TransactionHistory() {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState('all');
+  const [sortOrder, setSortOrder] = useState('newest');
   const [refundingId, setRefundingId] = useState(null);
   const [selected, setSelected] = useState(null);
 
@@ -79,22 +87,50 @@ export default function M7TransactionHistory() {
     return () => { cancelled = true; };
   }, []);
 
-  // ── Derived ──────────────────────────────────────────────────────
+  // ── Derived: search + status filter + sort ───────────────────────
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return payments.filter((p) => {
-      if (filterStatus !== 'all' && p.payment_status !== filterStatus) return false;
+
+    const rows = payments.filter((p) => {
+      // Status filter — exact match on payment_status
+      if (filterStatus !== 'all' && p.payment_status !== filterStatus) {
+        return false;
+      }
+
       if (!q) return true;
+
+      // Search only the payment-table columns (and joined booking display fields)
       const hay = [
-        p.transaction_reference,
-        p.booking?.booking_ref,
-        p.booking?.profiles?.full_name,
-        p.booking?.venues?.venue_name,
-        p.booking?.event_name,
-      ].filter(Boolean).join(' ').toLowerCase();
+        p.transaction_reference,                 // payments.transaction_reference
+        p.payment_method,                        // payments.payment_method
+        p.booking?.booking_ref,                  // bookings.booking_ref (display)
+        p.booking?.profiles?.full_name,          // applicant name
+        p.booking?.venues?.venue_name,           // venue name
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+
       return hay.includes(q);
     });
-  }, [payments, searchQuery, filterStatus]);
+
+    // Sort
+    rows.sort((a, b) => {
+      switch (sortOrder) {
+        case 'oldest':
+          return new Date(a.payment_date || a.created_at) - new Date(b.payment_date || b.created_at);
+        case 'amount_desc':
+          return Number(b.amount || 0) - Number(a.amount || 0);
+        case 'amount_asc':
+          return Number(a.amount || 0) - Number(b.amount || 0);
+        case 'newest':
+        default:
+          return new Date(b.payment_date || b.created_at) - new Date(a.payment_date || a.created_at);
+      }
+    });
+
+    return rows;
+  }, [payments, searchQuery, filterStatus, sortOrder]);
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
@@ -108,7 +144,7 @@ export default function M7TransactionHistory() {
       `Refund the deposit of ${fmtMoney(deposit)} for this booking? ` +
       `The booking rate is non-refundable.\n\nReason (optional):`
     );
-    if (reason === null) return; // cancelled
+    if (reason === null) return;
 
     setRefundingId(payment.payment_id);
     try {
@@ -170,12 +206,13 @@ export default function M7TransactionHistory() {
                   </svg>
                   <input
                     type="text"
-                    placeholder="Search ref, user, venue..."
+                    placeholder="Search ref, method, user, venue..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className="w-72 h-10 pl-9 pr-3 rounded-[10px] border border-[#E1E7EF] bg-[#F8FAFC] text-sm text-[#344256] outline-none focus:border-[#7A1F3D]"
                   />
                 </div>
+
                 <select
                   value={filterStatus}
                   onChange={(e) => setFilterStatus(e.target.value)}
@@ -187,6 +224,16 @@ export default function M7TransactionHistory() {
                   <option value="verified">Verified</option>
                   <option value="failed">Failed</option>
                   <option value="refunded">Refunded</option>
+                </select>
+
+                <select
+                  value={sortOrder}
+                  onChange={(e) => setSortOrder(e.target.value)}
+                  className="h-10 px-3 rounded-[10px] border border-[#E1E7EF] bg-[#F8FAFC] text-sm text-[#344256] cursor-pointer"
+                >
+                  {SORT_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
                 </select>
               </div>
             </div>
