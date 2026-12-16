@@ -29,6 +29,13 @@ const TIME_FMT = new Intl.DateTimeFormat('en-MY', {
 });
 const fmtMoney = (n) => `RM ${Number(n || 0).toFixed(2)}`;
 
+// Refund is only allowed after the booking's end_time has passed
+const isBookingEnded = (booking) =>
+  !!booking?.end_time && new Date(booking.end_time).getTime() < Date.now();
+
+const canRefund = (payment) =>
+  payment.payment_status === 'verified' && isBookingEnded(payment.booking);
+
 export default function M7TransactionHistory() {
   const navigate = useNavigate();
   const [payments, setPayments] = useState([]);
@@ -69,6 +76,7 @@ export default function M7TransactionHistory() {
               event_name,
               quoted_rate,
               quoted_deposit,
+              end_time,
               profiles!bookings_profile_id_fkey ( profile_id, full_name, role, matric_no ),
               venues ( venue_name )
             )
@@ -92,20 +100,18 @@ export default function M7TransactionHistory() {
     const q = searchQuery.trim().toLowerCase();
 
     const rows = payments.filter((p) => {
-      // Status filter — exact match on payment_status
       if (filterStatus !== 'all' && p.payment_status !== filterStatus) {
         return false;
       }
 
       if (!q) return true;
 
-      // Search only the payment-table columns (and joined booking display fields)
       const hay = [
-        p.transaction_reference,                 // payments.transaction_reference
-        p.payment_method,                        // payments.payment_method
-        p.booking?.booking_ref,                  // bookings.booking_ref (display)
-        p.booking?.profiles?.full_name,          // applicant name
-        p.booking?.venues?.venue_name,           // venue name
+        p.transaction_reference,
+        p.payment_method,
+        p.booking?.booking_ref,
+        p.booking?.profiles?.full_name,
+        p.booking?.venues?.venue_name,
       ]
         .filter(Boolean)
         .join(' ')
@@ -114,7 +120,6 @@ export default function M7TransactionHistory() {
       return hay.includes(q);
     });
 
-    // Sort
     rows.sort((a, b) => {
       switch (sortOrder) {
         case 'oldest':
@@ -266,7 +271,7 @@ export default function M7TransactionHistory() {
                   <tbody>
                     {filtered.map((p) => {
                       const status = STATUS_STYLES[p.payment_status] || STATUS_STYLES.failed;
-                      const canRefund = p.payment_status === 'verified';
+                      const refundable = canRefund(p);
                       return (
                         <tr key={p.payment_id} className="border-b border-[#E3DEE0] last:border-b-0">
                           <td className="px-6 py-4">
@@ -322,7 +327,7 @@ export default function M7TransactionHistory() {
                               >
                                 View
                               </button>
-                              {canRefund && (
+                              {refundable && (
                                 <button
                                   onClick={() => handleRefund(p)}
                                   disabled={refundingId === p.payment_id}
@@ -423,7 +428,7 @@ export default function M7TransactionHistory() {
               >
                 Close
               </button>
-              {selected.payment_status === 'verified' && (
+              {canRefund(selected) && (
                 <button
                   onClick={() => {
                     const p = selected;
