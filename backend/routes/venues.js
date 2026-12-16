@@ -108,7 +108,8 @@ router.get('/venues', async (req, res) => {
         hourly_deposit,
         daily_rate,
         daily_deposit,
-        venue_status
+        venue_status,
+        is_shared
       `)
       .order('venue_name', {
         ascending: true,

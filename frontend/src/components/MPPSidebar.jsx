@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
 
@@ -6,29 +6,61 @@ export default function MPPSidebar({ isMobileMenuOpen, setIsMobileMenuOpen, setI
   const navigate = useNavigate();
   const location = useLocation();
   const [loggingOut, setLoggingOut] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
 
-const handleLogout = async () => {
+  useEffect(() => {
+    // 1. Function to fetch the current count
+    const fetchPendingCount = async () => {
+      const { count, error } = await supabase
+        .from('bookings')
+        .select('*', { count: 'exact', head: true })
+        .eq('status', 'pending_approval');
+      
+      if (!error) {
+        setPendingCount(count || 0);
+      }
+    };
+
+    // Run immediately on load
+    fetchPendingCount();
+
+    // 2. Set up Supabase Realtime Subscription
+    const channel = supabase
+      .channel('realtime-pending-bookings')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'bookings' },
+        (payload) => {
+          // If a booking is inserted, updated, or deleted, refresh the count
+          fetchPendingCount();
+        }
+      )
+      .subscribe();
+
+    // 3. Cleanup subscription on unmount
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, []);
+
+  const handleLogout = async () => {
     setLoggingOut(true);
 
     try {
-      // 1. Wipe all client-side auth state
       sessionStorage.clear();
       localStorage.clear();
-
-      // 2. Force sign out from Supabase (ignore errors — we're forcing out anyway)
       await supabase.auth.signOut({ scope: 'global' });
     } catch (err) {
       console.error('Force logout error:', err);
     }
 
-    // 3. Hard redirect — replaces history so Back button can't return
     window.location.replace('/login');
   };
 
   const isActive = (path) => location.pathname === path;
   const navItems = [
     { label: 'Dashboard', path: '/mpp-dashboard' },
-    { label: 'My Approval', path: '/mpp-dashboard/requests' },
+    { label: 'My Approval', path: '/mpp-dashboard/requests', badge: pendingCount },
     { label: 'Calendar', path: '/mpp-dashboard/calendar' },
     { label: 'All Bookings', path: '/mpp-dashboard/bookings' },
     { label: 'Venue Management' },
@@ -62,15 +94,20 @@ const handleLogout = async () => {
           </div>
 
           <nav className="flex flex-col mt-4">
-            {navItems.map(({ label, path }) => (
+            {navItems.map(({ label, path, badge }) => (
               <button
                 key={label}
                 onClick={path ? () => navigate(path) : undefined}
-                className={`text-left px-6 py-4 text-sm transition-colors cursor-pointer w-full ${
+                className={`flex items-center justify-between px-6 py-4 text-sm transition-colors cursor-pointer w-full ${
                   path && isActive(path) ? 'bg-[#5E1730] font-semibold' : 'hover:bg-[#5E1730]'
                 }`}
               >
-                {label}
+                <span>{label}</span>
+                {badge > 0 && (
+                  <span className="flex h-5 min-w-[20px] px-1 items-center justify-center rounded-full bg-[#DC2626] text-[10px] font-bold text-white shadow-sm">
+                    {badge > 99 ? '99+' : badge}
+                  </span>
+                )}
               </button>
             ))}
           </nav>

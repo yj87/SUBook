@@ -22,6 +22,10 @@ import ClubBookingApproval from './pages/ClubBookingApproval';
 import MPPPendingRequests from './pages/MPPPendingRequests';
 import MPPCalendarPage from './pages/MPPCalendarPage';
 import MPPAllBookingsPage from './pages/MPPAllBookingsPage';
+import Notifications from './pages/NotificationPage';
+import BookingHistory from './pages/BookingHistory';
+import PaymentDetailsPage from './pages/PaymentDetailsPage';
+//import BookingDetails from './pages/BookingDetails';
 
 function App() {
   return (
@@ -54,6 +58,10 @@ function App() {
           <Route path="/booking-request/approval" element={<ClubBookingApproval />} /> 
           
           <Route path="/booking-request/success" element={<BookingConfirmationPage />} />
+          <Route path="/notifications" element={<Notifications />} />
+          <Route path="/booking-history" element={<BookingHistory />} />
+          <Route path="/booking/:bookingId/payment" element={<PaymentDetailsPage />} />
+          {/* <Route path="/booking-history/:bookingId" element={<BookingDetails />} /> */}
         </Route>
 
         {/* STUDENT ROUTES ONLY */}

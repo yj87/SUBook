@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import bookingRoutes from './routes/bookings.js';
 import venueRoutes from './routes/venues.js';
 import ocrRoutes from './routes/ocr.js';
+import paymentRoutes from './routes/payments.js';
 
 dotenv.config();
 
@@ -52,13 +53,15 @@ app.use(
     allowedHeaders: ['Content-Type', 'Authorization']
   })
 );
-app.use(express.json());
+// Keep the raw bytes: HitPay's webhook signature is calculated over them.
+app.use(express.json({ verify: (req, res, buf) => { req.rawBody = buf; } }));
 
 app.get('/', (req, res) => res.send('Backend is running!'));
 console.log("=== CHECKING ROUTES ===");
 console.log("Booking Routes loaded:", typeof bookingRoutes);
 console.log("=======================");
 app.use('/api/bookings', bookingRoutes);
+app.use('/api/payments', paymentRoutes);
 app.use('/api', venueRoutes);
 app.use(ocrRoutes);
 
