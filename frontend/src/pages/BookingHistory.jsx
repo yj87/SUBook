@@ -370,9 +370,8 @@ export default function BookingHistory() {
                             </button>
                           ) : (
                             <button
-                              disabled
-                              title="Booking details page coming soon"
-                              className="cursor-not-allowed whitespace-nowrap rounded-lg bg-[#D9D9D9] px-4 py-2 text-xs font-semibold text-[rgba(31,26,28,0.82)] opacity-70"
+                              onClick={() => navigate(`/booking/${booking.booking_id}`)}
+                              className="cursor-pointer whitespace-nowrap rounded-lg bg-[#7A1F3D] px-4 py-2 text-xs font-semibold text-white hover:bg-[#651830]"
                             >
                               View Details
                             </button>
