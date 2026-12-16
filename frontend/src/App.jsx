@@ -25,6 +25,7 @@ import MPPAllBookingsPage from './pages/MPPAllBookingsPage';
 import Notifications from './pages/NotificationPage';
 import BookingHistory from './pages/BookingHistory';
 import PaymentDetailsPage from './pages/PaymentDetailsPage';
+import PaymentHistoryPage from './pages/MPPTransactionHistory';
 //import BookingDetails from './pages/BookingDetails';
 
 function App() {
@@ -82,6 +83,7 @@ function App() {
           <Route path="/mpp-dashboard/requests" element={<MPPPendingRequests />} /> 
           <Route path="/mpp-dashboard/calendar" element={<MPPCalendarPage />} />
           <Route path="/mpp-dashboard/bookings" element={<MPPAllBookingsPage />} />
+          <Route path="/mpp-dashboard/transaction-history" element={<PaymentHistoryPage />} />
         </Route>
 
       </Routes>

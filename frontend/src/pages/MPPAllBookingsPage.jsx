@@ -107,6 +107,7 @@ export default function MPPAllBookingsPage() {
           <option value="">All statuses</option><option value="confirmed">Confirmed</option>
           <option value="approved_awaiting_payment">Awaiting Payment</option>
           <option value="pending_approval">Pending Approval</option>
+          <option value="refunded">Refunded</option>
           </select>
           <input type="date" value={dateFilter} onChange={(event) => { setDateFilter(event.target.value); setPage(1); }} aria-label="Filter by date" title="Select a date" className="cursor-pointer rounded-lg border border-[#E3DEE0] bg-white px-3 py-2 text-xs text-[#6B6468]" /></div>
     {loading && <div className="rounded-xl border border-[#E3DEE0] bg-white p-10 text-center text-sm text-[#6B6468]">Loading bookings…</div>}{!loading && error && <div className="rounded-xl border border-red-200 bg-white p-10 text-center text-sm text-red-700">{error}</div>}{!loading && !error && <div className="overflow-hidden rounded-xl border border-[#E3DEE0] bg-white">
