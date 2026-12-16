@@ -24,7 +24,9 @@ import MPPCalendarPage from './pages/MPPCalendarPage';
 import MPPAllBookingsPage from './pages/MPPAllBookingsPage';
 import Notifications from './pages/NotificationPage';
 import BookingHistory from './pages/BookingHistory';
-//import BookingDetails from './pages/BookingDetails';
+import PaymentDetailsPage from './pages/PaymentDetailsPage';
+import PaymentHistoryPage from './pages/MPPTransactionHistory';
+import BookingDetailsPage from './pages/BookingDetailsPage';
 
 function App() {
   return (
@@ -59,7 +61,8 @@ function App() {
           <Route path="/booking-request/success" element={<BookingConfirmationPage />} />
           <Route path="/notifications" element={<Notifications />} />
           <Route path="/booking-history" element={<BookingHistory />} />
-          {/* <Route path="/booking-history/:bookingId" element={<BookingDetails />} /> */}
+          <Route path="/booking/:bookingId/payment" element={<PaymentDetailsPage />} />
+          <Route path="/booking/:bookingId" element={<BookingDetailsPage />} />
         </Route>
 
         {/* STUDENT ROUTES ONLY */}
@@ -80,6 +83,7 @@ function App() {
           <Route path="/mpp-dashboard/requests" element={<MPPPendingRequests />} /> 
           <Route path="/mpp-dashboard/calendar" element={<MPPCalendarPage />} />
           <Route path="/mpp-dashboard/bookings" element={<MPPAllBookingsPage />} />
+          <Route path="/mpp-dashboard/transaction-history" element={<PaymentHistoryPage />} />
         </Route>
 
       </Routes>

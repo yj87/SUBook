@@ -53,7 +53,8 @@ app.use(
     allowedHeaders: ['Content-Type', 'Authorization']
   })
 );
-app.use(express.json());
+// Keep the raw bytes: HitPay's webhook signature is calculated over them.
+app.use(express.json({ verify: (req, res, buf) => { req.rawBody = buf; } }));
 
 app.get('/', (req, res) => res.send('Backend is running!'));
 console.log("=== CHECKING ROUTES ===");

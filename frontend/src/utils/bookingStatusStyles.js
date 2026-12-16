@@ -5,6 +5,8 @@ export const BOOKING_STATUS_STYLES = {
   confirmed: { label: 'Confirmed', tone: 'green', dot: 'bg-emerald-500' },
   expired: { label: 'Expired', tone: 'gray', dot: 'bg-slate-500' },
   rejected: { label: 'Rejected', tone: 'red', dot: 'bg-red-600' },
+  cancelled: { label: 'Cancelled', tone: 'gray', dot: 'bg-slate-500' },   // ← was missing too
+  refunded: { label: 'Refunded', tone: 'brown', dot: 'bg-gray-400' },
 };
 
 export const BOOKING_STATUS_TONE_CLASSES = {
@@ -13,6 +15,7 @@ export const BOOKING_STATUS_TONE_CLASSES = {
   green: 'border-emerald-300 bg-emerald-50 text-emerald-900',
   gray: 'border-slate-300 bg-slate-100 text-slate-700',
   blue: 'border-blue-300 bg-blue-50 text-blue-900',
+  brown: 'border-[#E3DEE0] bg-[#E5E5E5] text-[#6B6468]',   // ← add this
 };
 
 export const getBookingStatusStyle = (status) => (
