@@ -26,7 +26,7 @@ import Notifications from './pages/NotificationPage';
 import BookingHistory from './pages/BookingHistory';
 import PaymentDetailsPage from './pages/PaymentDetailsPage';
 import PaymentHistoryPage from './pages/MPPTransactionHistory';
-//import BookingDetails from './pages/BookingDetails';
+import BookingDetailsPage from './pages/BookingDetailsPage';
 
 function App() {
   return (
@@ -62,7 +62,7 @@ function App() {
           <Route path="/notifications" element={<Notifications />} />
           <Route path="/booking-history" element={<BookingHistory />} />
           <Route path="/booking/:bookingId/payment" element={<PaymentDetailsPage />} />
-          {/* <Route path="/booking-history/:bookingId" element={<BookingDetails />} /> */}
+          <Route path="/booking/:bookingId" element={<BookingDetailsPage />} />
         </Route>
 
         {/* STUDENT ROUTES ONLY */}
