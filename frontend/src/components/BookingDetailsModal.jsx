@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { buildBookingDetailSections } from '../utils/bookingDetails';
 import { getBookingStatusStyle } from '../utils/bookingStatusStyles';
 
@@ -11,8 +12,26 @@ const isWebLink = (value) => {
   }
 };
 
-export default function BookingDetailsModal({ booking, onClose, onGoToApproval }) {
+export default function BookingDetailsModal({ booking, onClose, onGoToApproval, onSendReminder }) {
+  // Result of the last reminder, remembered with its booking so it never shows on another booking.
+  const [reminder, setReminder] = useState(null);
+
   if (!booking) return null;
+
+  const current = reminder && reminder.bookingId === booking.booking_id ? reminder : null;
+  const sending = current?.state === 'sending';
+
+  const handleSendReminder = async () => {
+    if (sending) return;
+    const bookingId = booking.booking_id;
+    setReminder({ bookingId, state: 'sending' });
+    try {
+      await onSendReminder(booking);
+      setReminder({ bookingId, state: 'sent' });
+    } catch (error) {
+      setReminder({ bookingId, state: 'error', message: error?.message || 'Unable to send the reminder.' });
+    }
+  };
 
   const status = getBookingStatusStyle(booking.status);
   const sections = buildBookingDetailSections(booking);
@@ -84,6 +103,30 @@ export default function BookingDetailsModal({ booking, onClose, onGoToApproval }
             </dl>
           </div>
         ))}
+
+        {/* MPP can remind the applicant to pay */}
+        {booking.status === 'approved_awaiting_payment' && onSendReminder && (
+          <div className="mt-6 border-t border-[#EEE8EA] pt-4">
+            <button
+              type="button"
+              onClick={handleSendReminder}
+              disabled={sending}
+              className="cursor-pointer w-full rounded-lg bg-[#F2B705] px-4 py-2.5 text-sm font-semibold text-[#1F1A1C] hover:bg-yellow-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {sending ? 'Sending…' : 'Send Reminder'}
+            </button>
+            {current?.state === 'sent' && (
+              <p role="status" className="mt-2 text-center text-xs font-semibold text-[#17703A]">
+                Reminder sent to applicant.
+              </p>
+            )}
+            {current?.state === 'error' && (
+              <p role="alert" className="mt-2 text-center text-xs text-red-700">
+                {current.message}
+              </p>
+            )}
+          </div>
+        )}
 
         {/* Action button for pending approval bookings */}
         {booking.status === 'pending_approval' && (

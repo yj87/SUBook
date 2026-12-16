@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import MPPSidebar from '../components/MPPSidebar';
 import BookingDetailsModal from '../components/BookingDetailsModal';
+import { sendPaymentReminder } from '../utils/paymentReminder';
 import ProfileModal from '../components/ProfileModal';
 import { API_BASE_URL, fetchVenues } from '../config/api';
 import { dateKey, formatDate, formatTime, normalizeBooking } from '../utils/bookingCalendar';
@@ -189,6 +190,7 @@ export default function MPPAllBookingsPage() {
     <BookingDetailsModal
       booking={selected}
       onClose={() => setSelected(null)}
+      onSendReminder={(booking) => sendPaymentReminder(booking.booking_id)}
       onGoToApproval={(booking) => {
       setSelected(null);
       navigate('/mpp-dashboard/requests', {
