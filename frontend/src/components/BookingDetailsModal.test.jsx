@@ -58,6 +58,12 @@ describe('BookingDetailsModal', () => {
     expect(screen.queryByRole('link', { name: /view document/i })).toBeNull();
   });
 
+  it('names the dialog after the booking, for screen readers', () => {
+    open(booking());
+
+    expect(screen.getByRole('dialog', { name: 'Club meeting' })).toBeTruthy();
+  });
+
   it('can scroll when there are many details', () => {
     open(booking());
 

@@ -27,6 +27,7 @@ export default function BookingDetailsModal({ booking, onClose, onGoToApproval }
         className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-5 shadow-2xl"
         role="dialog"
         aria-modal="true"
+        aria-labelledby="booking-details-title"
         onMouseDown={(event) => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">
@@ -34,7 +35,7 @@ export default function BookingDetailsModal({ booking, onClose, onGoToApproval }
             <p className="text-xs font-semibold uppercase tracking-wide text-[#7A1F3D]">
               Booking details
             </p>
-            <h2 className="mt-1 text-lg font-bold text-[#1F1A1C]">{booking.title}</h2>
+            <h2 id="booking-details-title" className="mt-1 text-lg font-bold text-[#1F1A1C]">{booking.title}</h2>
             <p className="mt-2 text-sm font-semibold text-[#1F1A1C]">
               <span className={`mr-2 inline-block h-2 w-2 rounded-full ${status.dot}`} />
               {status.label}

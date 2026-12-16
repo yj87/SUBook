@@ -68,10 +68,6 @@ const BOOKING_FIELDS = `
   venue_id
 `;
 
-const BOOKING_SELECT = `${BOOKING_FIELDS},
-  venues (venue_name)
-`;
-
 // The MPP All Bookings popup lists everything known about a booking.
 const MANAGEMENT_BOOKING_SELECT = `${BOOKING_FIELDS},
   expected_attendees,
@@ -85,6 +81,31 @@ const MANAGEMENT_BOOKING_SELECT = `${BOOKING_FIELDS},
   venues (venue_name, capacity),
   profiles!bookings_profile_id_fkey (full_name, matric_no, role, email, phone_no)
 `;
+
+// Adds each booking's payment records (newest first) as `payments`.
+// Payments are extra detail: if they cannot be read, the bookings are still returned without them.
+async function attachPayments(bookings) {
+  const byBooking = new Map();
+  try {
+    const { data: payments, error } = await supabase
+      .from('payments')
+      .select('booking_id, payment_status, payment_method, amount, transaction_reference, payment_date, created_at')
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+
+    [...(payments || [])]
+      .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+      .forEach((p) => {
+        const list = byBooking.get(p.booking_id) || [];
+        list.push(p);
+        byBooking.set(p.booking_id, list);
+      });
+  } catch (paymentsReadError) {
+    console.error('Booking payments read error:', paymentsReadError);
+  }
+
+  return bookings.map((b) => ({ ...b, payments: byBooking.get(b.booking_id) || [] }));
+}
 
 // GET /api/bookings/calendar
 // Return every visible booking intersecting the requested Malaysia-time week.
@@ -106,7 +127,7 @@ router.get('/calendar', requireMPPAdmin, async (req, res) => {
     // were intentionally excluded because they are not confirmed.
     let query = supabase
       .from('bookings')
-      .select(BOOKING_SELECT)
+      .select(MANAGEMENT_BOOKING_SELECT)
       .lt('start_time', requestedEnd)
       .gt('end_time', requestedStart);
     if (venueId) query = query.eq('venue_id', venueId);
@@ -121,8 +142,10 @@ router.get('/calendar', requireMPPAdmin, async (req, res) => {
     }
 
     const rawBookings = data || [];
-    const bookings = rawBookings.filter((booking) =>
-      CALENDAR_BOOKING_STATUSES.includes(String(booking.status || '').trim().toLowerCase())
+    const bookings = await attachPayments(
+      rawBookings.filter((booking) =>
+        CALENDAR_BOOKING_STATUSES.includes(String(booking.status || '').trim().toLowerCase())
+      )
     );
 
     console.log('[Calendar Debug]', {
@@ -163,30 +186,7 @@ router.get('/management', requireMPPAdmin, async (req, res) => {
     const { data, error } = await query;
     if (error) throw error;
 
-    // Payment records are extra detail: if they cannot be read, the list still loads without them.
-    const paymentsByBooking = new Map();
-    try {
-      const { data: payments, error: paymentsError } = await supabase
-        .from('payments')
-        .select('booking_id, payment_status, payment_method, amount, transaction_reference, payment_date, created_at')
-        .order('created_at', { ascending: false });
-      if (paymentsError) throw paymentsError;
-
-      [...(payments || [])]
-        .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
-        .forEach((p) => {
-          const list = paymentsByBooking.get(p.booking_id) || [];
-          list.push(p);
-          paymentsByBooking.set(p.booking_id, list);
-        });
-    } catch (paymentsReadError) {
-      console.error('Booking management payments error:', paymentsReadError);
-    }
-
-    const bookings = (data || []).map((b) => ({
-      ...b,
-      payments: paymentsByBooking.get(b.booking_id) || [],
-    }));
+    const bookings = await attachPayments(data || []);
     return res.status(200).json({ success: true, bookings });
   } catch (error) {
     console.error('Booking management error:', error);
