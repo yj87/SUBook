@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import ProfileModal from '../components/ProfileModal';
 import MPPSidebar from '../components/MPPSidebar';
+import LastReminderNote from '../components/LastReminderNote';
 import { supabase } from '../supabaseClient';
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:5000';
@@ -51,6 +52,8 @@ export default function MPPPendingRequests() {
   const [showRejectDialog, setShowRejectDialog] = useState(false);
   const [rejectError, setRejectError] = useState('');
   const [toast, setToast] = useState(null);
+  // Latest payment reminder time, remembered with the booking it belongs to.
+  const [reminderInfo, setReminderInfo] = useState(null);
 
   // OCR — fresh run only. Saved values are read from the DB row (ocr_verifications[0]).
   const [ocrData, setOcrData] = useState(null);
@@ -198,6 +201,37 @@ export default function MPPPendingRequests() {
     setRemarks(v?.remarks || '');
     setReviewFields({});
   }, [selectedRequest?.booking_id]);
+
+  // When an awaiting-payment booking is selected, look up when it was last reminded.
+  useEffect(() => {
+    const bookingId = selectedRequest?.booking_id;
+    if (!bookingId || selectedRequest?.status !== AWAITING_PAYMENT) return undefined;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const res = await fetch(
+          `${API}/api/bookings/last-reminder?bookingId=${encodeURIComponent(bookingId)}`,
+          { headers: { Authorization: `Bearer ${session?.access_token ?? ''}` } },
+        );
+        const body = await res.json().catch(() => ({}));
+        if (!cancelled && res.ok && body.success) {
+          setReminderInfo({ bookingId, at: body.lastReminderAt });
+        }
+      } catch {
+        // The note is optional, so a failed lookup just leaves it hidden.
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [selectedRequest?.booking_id, selectedRequest?.status]);
+
+  // undefined = still loading (or another booking's value), null = none sent, otherwise an ISO time.
+  const lastReminderAt =
+    reminderInfo && reminderInfo.bookingId === selectedRequest?.booking_id
+      ? reminderInfo.at
+      : undefined;
 
   // ── Formatters ────────────────────────────────────────────────────
   const formatDate = (d) => d ? new Intl.DateTimeFormat('en-MY', {
@@ -514,6 +548,10 @@ const handleSendReminder = async () => {
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(body.error || `Reminder failed (${res.status})`);
 
+    setReminderInfo({
+      bookingId: selectedRequest.booking_id,
+      at: body.notification?.created_at ?? new Date().toISOString(),
+    });
     showToast('Reminder sent to applicant.');
   } catch (err) {
     showToast('Error sending reminder: ' + err.message, 'error');
@@ -1040,6 +1078,10 @@ const handleSendReminder = async () => {
                     </button>
                   )}
                 </div>
+
+                {selectedRequest.status === AWAITING_PAYMENT && (
+                  <LastReminderNote sentAt={lastReminderAt} />
+                )}
 
                 <p className="text-xs text-[#6B6468] mt-6 leading-relaxed">
                   Approve → Applicant has 24 hours to pay, otherwise the booking expires.
