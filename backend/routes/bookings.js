@@ -53,7 +53,7 @@ const ACTIVE_BOOKING_STATUSES = [
   'refunded',
 ];
 
-const CALENDAR_BOOKING_STATUSES = ['confirmed'];
+const CALENDAR_BOOKING_STATUSES = ['confirmed','refunded'];
 
 const BOOKING_FIELDS = `
   booking_id,
