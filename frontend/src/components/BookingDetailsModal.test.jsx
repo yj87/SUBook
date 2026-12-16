@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { render, screen, cleanup, fireEvent, waitFor, act } from '@testing-library/react';
 import BookingDetailsModal from './BookingDetailsModal';
 import { normalizeBooking } from '../utils/bookingCalendar';
 
@@ -167,5 +167,108 @@ describe('Send Reminder', () => {
     );
 
     expect(screen.queryByText('Reminder sent to applicant.')).toBeNull();
+  });
+});
+
+describe('Send Reminder countdown', () => {
+  const NOW = Date.parse('2026-12-16T10:00:00Z');
+  const awaiting = () => booking({ status: 'approved_awaiting_payment' });
+  const sendButton = () => screen.getByRole('button', { name: /send reminder|next reminder/i });
+  const tick = (ms) => act(async () => { vi.advanceTimersByTime(ms); });
+  const flush = () => act(async () => {});
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('turns into a countdown to the next reminder once one is sent', async () => {
+    open(awaiting(), { onSendReminder: vi.fn().mockResolvedValue(undefined) });
+    fireEvent.click(sendButton());
+    await flush();
+
+    expect(sendButton().textContent).toBe('Next reminder in 6:00:00');
+    expect(sendButton().disabled).toBe(true);
+    expect(screen.getByText('Reminder sent to applicant.')).toBeTruthy();
+  });
+
+  it('keeps counting down every second', async () => {
+    open(awaiting(), { onSendReminder: vi.fn().mockResolvedValue(undefined) });
+    fireEvent.click(sendButton());
+    await flush();
+
+    await tick(1000);
+    expect(sendButton().textContent).toBe('Next reminder in 5:59:59');
+    await tick(59 * 1000);
+    expect(sendButton().textContent).toBe('Next reminder in 5:59:00');
+  });
+
+  it('becomes Send Reminder again when the 6 hours are up', async () => {
+    open(awaiting(), { onSendReminder: vi.fn().mockResolvedValue(undefined) });
+    fireEvent.click(sendButton());
+    await flush();
+
+    await tick(6 * 60 * 60 * 1000);
+
+    expect(sendButton().textContent).toBe('Send Reminder');
+    expect(sendButton().disabled).toBe(false);
+  });
+
+  it('already counts down when a reminder was sent earlier, even after the popup was closed', async () => {
+    const loadLastReminderAt = vi.fn().mockResolvedValue('2026-12-16T07:30:00Z');
+    open(awaiting(), { onSendReminder: vi.fn(), loadLastReminderAt });
+    await flush();
+
+    expect(loadLastReminderAt).toHaveBeenCalledWith(expect.objectContaining({ booking_id: 'b1' }));
+    expect(sendButton().textContent).toBe('Next reminder in 3:30:00');
+    expect(sendButton().disabled).toBe(true);
+  });
+
+  it('is ready to send when the last reminder is older than 6 hours or there is none', async () => {
+    open(awaiting(), { onSendReminder: vi.fn(), loadLastReminderAt: vi.fn().mockResolvedValue('2026-12-16T03:00:00Z') });
+    await flush();
+    expect(sendButton().textContent).toBe('Send Reminder');
+    expect(sendButton().disabled).toBe(false);
+
+    cleanup();
+    open(awaiting(), { onSendReminder: vi.fn(), loadLastReminderAt: vi.fn().mockResolvedValue(null) });
+    await flush();
+    expect(sendButton().textContent).toBe('Send Reminder');
+  });
+
+  it('still lets the admin try when the last reminder cannot be looked up', async () => {
+    open(awaiting(), { onSendReminder: vi.fn(), loadLastReminderAt: vi.fn().mockRejectedValue(new Error('offline')) });
+    await flush();
+
+    expect(sendButton().textContent).toBe('Send Reminder');
+    expect(sendButton().disabled).toBe(false);
+  });
+
+  it('does not carry one booking\'s countdown over to another booking', async () => {
+    const loadLastReminderAt = vi.fn(async (b) => (b.booking_id === 'b1' ? '2026-12-16T09:00:00Z' : null));
+    const props = { onSendReminder: vi.fn(), loadLastReminderAt, onClose: () => {}, onGoToApproval: () => {} };
+    const { rerender } = render(<BookingDetailsModal booking={awaiting()} {...props} />);
+    await flush();
+    expect(sendButton().textContent).toBe('Next reminder in 5:00:00');
+
+    rerender(<BookingDetailsModal booking={booking({ booking_id: 'b2', status: 'approved_awaiting_payment' })} {...props} />);
+    expect(sendButton().textContent).toBe('Send Reminder');
+    await flush();
+    expect(sendButton().textContent).toBe('Send Reminder');
+  });
+
+  it('starts the countdown when the backend refuses because a reminder just went out', async () => {
+    const onSendReminder = vi.fn().mockRejectedValue(Object.assign(new Error('A reminder was already sent to this applicant in the last 6 hours'), { status: 429 }));
+    const loadLastReminderAt = vi.fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce('2026-12-16T09:00:00Z');
+    open(awaiting(), { onSendReminder, loadLastReminderAt });
+    await flush();
+    fireEvent.click(sendButton());
+    await flush();
+
+    expect(screen.getByRole('alert').textContent).toContain('already sent');
+    expect(sendButton().textContent).toBe('Next reminder in 5:00:00');
   });
 });
