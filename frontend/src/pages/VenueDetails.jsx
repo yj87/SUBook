@@ -4,6 +4,7 @@ import TopNavbar from '../components/TopNavbar';
 import ProfileModal from '../components/ProfileModal';
 import { supabase } from '../supabaseClient';
 import { fetchVenue } from '../config/api';
+import FloatingChatButton from '../components/FloatingChatButton';
 
 
 const facilitiesByVenue = {
@@ -217,6 +218,7 @@ const facilities = useMemo(() => {
         </div>
       </main>
 
+      <FloatingChatButton />
       <ProfileModal
         isOpen={isProfileOpen}
         onClose={() => setIsProfileOpen(false)}

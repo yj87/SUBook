@@ -5,6 +5,7 @@ import TopNavbar from '../components/TopNavbar';
 import ProfileModal from '../components/ProfileModal';
 import { supabase } from '../supabaseClient';
 import API from '../config/api';
+import FloatingChatButton from '../components/FloatingChatButton';
 
 const OPENING_HOUR = 8;
 const CLOSING_HOUR = 24;
@@ -1012,10 +1013,7 @@ const clearSelectionError = () => {
         )}
       </main>
 
-      <button className="cursor-pointer fixed bottom-5 right-5 flex h-16 w-16 items-center justify-center rounded-full bg-[#7A1F3D] text-lg font-bold text-white hover:bg-[#651830]">
-        AI
-      </button>
-
+      <FloatingChatButton />
       <ProfileModal
         isOpen={isProfileOpen}
         onClose={() => setIsProfileOpen(false)}

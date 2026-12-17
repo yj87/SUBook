@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import TopNavbar from '../components/TopNavbar';
 import ProfileModal from '../components/ProfileModal';
+import FloatingChatButton from '../components/FloatingChatButton';
 
 const clubFaqs = [
   {
@@ -99,6 +100,7 @@ export default function ClubFAQ() {
         <span className="text-white text-base md:text-lg font-bold">AI</span>
       </button>
 
+      <FloatingChatButton />
       <ProfileModal isOpen={isProfileOpen} onClose={() => setIsProfileOpen(false)} />
     </div>
   );

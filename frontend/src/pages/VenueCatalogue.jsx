@@ -4,6 +4,7 @@ import TopNavbar from '../components/TopNavbar';
 import ProfileModal from '../components/ProfileModal';
 import { supabase } from '../supabaseClient';
 import { fetchVenues } from '../config/api';
+import FloatingChatButton from '../components/FloatingChatButton';
 
 export default function VenueCatalogue() {
   const [venues, setVenues] = useState([]);
@@ -77,6 +78,7 @@ useEffect(() => {
         )}
       </main>
 
+      <FloatingChatButton />
       <ProfileModal
         isOpen={isProfileOpen}
         onClose={() => setIsProfileOpen(false)}

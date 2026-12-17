@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
 import TopNavbar from '../components/TopNavbar';
 import ProfileModal from '../components/ProfileModal';
+import FloatingChatButton from '../components/FloatingChatButton';
 
 const fmtDateTime = (d) =>
   d
@@ -435,7 +436,7 @@ const markAllRead = async () => {
           </div>
         </div>
       )}
-
+      <FloatingChatButton />
       <ProfileModal isOpen={isProfileOpen} onClose={() => setIsProfileOpen(false)} />
     </div>
   );

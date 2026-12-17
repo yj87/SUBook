@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { supabase } from '../supabaseClient';
 import ProfileModal from '../components/ProfileModal';
 import TopNavbar from '../components/TopNavbar';
+import FloatingChatButton from '../components/FloatingChatButton';
 
 export default function ClubDashboard() {
   const [bookings, setBookings] = useState([]);
@@ -150,7 +151,7 @@ export default function ClubDashboard() {
         </div>
 
       </main>
-
+      <FloatingChatButton />
       <ProfileModal isOpen={isProfileOpen} onClose={() => setIsProfileOpen(false)} />
     </div>
   );
