@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import TopNavbar from '../components/TopNavbar';
 import ProfileModal from '../components/ProfileModal';
 import { supabase } from '../supabaseClient';
+import FloatingChatButton from '../components/FloatingChatButton';
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
@@ -352,7 +353,7 @@ export default function BookingConfirmationPage() {
           </p>
         </div>
       </main>
-
+      <FloatingChatButton />
       <ProfileModal isOpen={isProfileOpen} onClose={() => setIsProfileOpen(false)} />
     </div>
   );
