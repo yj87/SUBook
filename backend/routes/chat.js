@@ -10,7 +10,12 @@ const ai = new GoogleGenAI({
   httpOptions: { retryOptions: { attempts: 1 } },
 });
 
-const MODEL_CANDIDATES = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-3.5-flash-lite',  'gemini-3.6-flash', 'gemini-3.1-flash-lite', 'gemini-3.8-flash', 'gemini-3.9-flash', 'gemini-4.0-flash', 'gemini-4.1-flash', 'gemini-4.2-flash', 'gemini-4.3-flash', 'gemini-4.4-flash', 'gemini-4.5-flash', 'gemini-4.6-flash', 'gemini-4.7-flash', 'gemini-4.8-flash', 'gemini-4.9-flash'];
+const MODEL_CANDIDATES = [
+  'gemini-3.5-flash-lite',   // Google's recommended free model (separate quota from 3.8)
+  'gemini-3.1-flash-lite',   // backup free model
+  'gemini-3.6-flash',        // backup
+  'gemini-3.8-flash',        // resets daily; works again after quota reset
+];
 const MODEL_TIMEOUT_MS = 8000;
 
 const rawSupabaseUrl = process.env.SUPABASE_URL || '';
@@ -322,6 +327,32 @@ router.post('/api/chat', async (req, res) => {
     console.error('[chat] Gemini error:', err);
     return res.json(buildServiceBusyResponse());
   }
+});
+
+// TEMPORARY: check which models actually work for your API key
+router.get('/api/chat/models', async (req, res) => {
+  const candidates = [
+    'gemini-3.5-flash-lite',
+    'gemini-3.1-flash-lite',
+    'gemini-3.6-flash',
+    'gemini-3.8-flash',
+    'gemini-2.5-flash',
+    'gemini-2.0-flash',
+  ];
+  const results = {};
+  for (const m of candidates) {
+    try {
+      await ai.models.generateContent({
+        model: m,
+        contents: [{ role: 'user', parts: [{ text: 'ping' }] }],
+        config: { maxOutputTokens: 5 },
+      });
+      results[m] = 'OK';
+    } catch (e) {
+      results[m] = `${e.status || 'ERR'}: ${(e.message || '').slice(0, 120)}`;
+    }
+  }
+  res.json(results);
 });
 
 export default router;
