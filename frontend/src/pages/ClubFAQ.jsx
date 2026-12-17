@@ -2,7 +2,6 @@ import { useState } from 'react';
 import TopNavbar from '../components/TopNavbar';
 import ProfileModal from '../components/ProfileModal';
 import FloatingChatButton from '../components/FloatingChatButton';
-import FloatingChatButton from '../components/FloatingChatButton';
 
 const clubFaqs = [
   {
