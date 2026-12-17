@@ -69,7 +69,7 @@ export default function BookingDetailsPage() {
             booking_id, booking_ref, event_name, purpose,
             start_time, end_time, booking_type, expected_attendees,
             approval_letter_url, submitted_at, status, quoted_rate,
-            quoted_deposit, paid_at, approved_at, payment_exempt, rejection_reason,
+            quoted_deposit, paid_at, approved_at, payment_exempt, rejection_reason, updated_at,
             profiles!bookings_profile_id_fkey ( full_name, matric_no, role ),
             venues ( venue_id, venue_name, is_shared, capacity )
           `)
@@ -177,11 +177,13 @@ export default function BookingDetailsPage() {
     const submittedAt = fmtStepDate(booking.submitted_at);
     const paidAt = fmtStepDate(booking.paid_at);
     const approvedAt = fmtStepDate(booking.approved_at);
+    const rejectedAt = fmtStepDate(booking.updated_at);
 
     const step3Label =
       isRejected ? 'Rejected'
-      : isAwaitingPay || isPaymentSub || isConfirmed ? 'Approved'
-      : 'Approve / Reject';
+        : status === 'expired' ? 'Expired'
+        : isAwaitingPay || isPaymentSub || isConfirmed ? 'Approved'
+        : 'Approve / Reject';
 
     const step4Label =
       isPaymentSub    ? 'Payment Submitted'
@@ -204,8 +206,8 @@ export default function BookingDetailsPage() {
     switch (status) {
       case 'pending_approval':
         set(0, 'done', submittedAt);
-        set(1, 'done', submittedAt);
-        set(2, 'current');   // Approve / Reject = current (grey)
+        set(1, 'current', submittedAt);
+        set(2, 'future'); 
         set(3, 'future');
         set(4, 'future');
         break;
@@ -213,7 +215,7 @@ export default function BookingDetailsPage() {
       case 'approved_awaiting_payment':
         set(0, 'done', submittedAt);
         set(1, 'done', submittedAt);
-        set(2, 'done', submittedAt);   // Approved (green)
+        set(2, 'done', approvedAt || submittedAt);  // Approved (green)
         set(3, 'current');             // Awaiting Payment (maroon)
         set(4, 'future');
         break;
@@ -221,7 +223,7 @@ export default function BookingDetailsPage() {
       case 'payment_submitted':
         set(0, 'done', submittedAt);
         set(1, 'done', submittedAt);
-        set(2, 'done', submittedAt);          // Approved (green)
+        set(2, 'done', approvedAt || submittedAt); // Approved (green)
         set(3, 'current', paidAt || submittedAt); // Payment Submitted (maroon)
         set(4, 'future');
         break;
@@ -229,7 +231,7 @@ export default function BookingDetailsPage() {
       case 'confirmed':
         set(0, 'done', submittedAt);
         set(1, 'done', submittedAt);
-        set(2, 'done', submittedAt);
+        set(2, 'done', approvedAt || submittedAt);
         set(3, 'done', paidAt || approvedAt || submittedAt);
         set(4, 'done', paidAt || approvedAt || submittedAt);
         break;
@@ -237,7 +239,7 @@ export default function BookingDetailsPage() {
       case 'rejected':
         set(0, 'done', submittedAt);
         set(1, 'done', submittedAt);
-        set(2, 'rejected', submittedAt); // Rejected step → light red circle
+        set(2, 'rejected', rejectedAt || submittedAt);  // Rejected step → light red circle
         set(3, 'future');
         set(4, 'future');
         break;
@@ -246,7 +248,7 @@ export default function BookingDetailsPage() {
       case 'expired':
         set(0, 'done', submittedAt);
         set(1, 'done', submittedAt);
-        set(2, 'current'); // stopped at Approve / Reject
+        set(2, 'expired'); 
         set(3, 'future');
         set(4, 'future');
         break;
@@ -264,6 +266,27 @@ export default function BookingDetailsPage() {
 
       <main className="mx-auto max-w-[1280px] px-5 pb-24 pt-7 sm:px-[60px]">
         {/* Header */}
+        <button
+          type="button"
+          onClick={() => navigate(-1)}
+          className="mb-5 inline-flex cursor-pointer items-center gap-1 text-sm font-medium text-[#6B6468] hover:text-[#7A1F3D]"
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M19 12H5M12 19l-7-7 7-7" />
+          </svg>
+          Back
+        </button>
+
+        {/* Header */}
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-[28px] font-bold">Booking Details</h1>
           <span
@@ -275,11 +298,11 @@ export default function BookingDetailsPage() {
         </div>
         <p className="mt-1 text-[13px] text-[#6B6468]">Booking ID: {bookingRef}</p>
         {booking.payment_exempt && (
-          <div className="mt-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-xs text-green-800">
-            <strong>Payment not required:</strong> This venue has no rental fee, so no payment was needed.
-              Your booking was confirmed automatically upon approval.
-          </div>
-        )}
+    <div className="mt-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-xs text-green-800">
+    <strong>Payment not required:</strong> This venue has no rental fee, so no payment was needed.
+    Your booking was confirmed automatically upon approval.
+  </div>
+)}
 
         {/* Stepper */}
         <section className="mt-8 overflow-x-auto pb-2">
@@ -288,6 +311,7 @@ export default function BookingDetailsPage() {
               const isDone = s.state === 'done';
               const isCurrent = s.state === 'current';
               const isRejectedStep = s.state === 'rejected';
+              const isExpiredStep = s.state === 'expired'; 
               const isActive = isDone || isCurrent || isRejectedStep;
 
               const nextStep = stepStates[idx + 1];
@@ -296,18 +320,22 @@ export default function BookingDetailsPage() {
               let lineColor = 'bg-[#D9D9D9]';
               if (status === 'pending_approval') {
                 lineColor = idx === 0 ? 'bg-[#7A1F3D]' : 'bg-[#D9D9D9]';
-              } else if (isDone && nextStep && (nextStep.state === 'done' || nextStep.state === 'current' || nextStep.state === 'rejected')) {
+              } else if (isDone && nextStep && (nextStep.state === 'done' || nextStep.state === 'current' || nextStep.state === 'rejected' || nextStep.state === 'expired')) {
                 lineColor = 'bg-[#7A1F3D]';
-              } else if (isRejectedStep) {
+              } else if (isRejectedStep || isExpiredStep) {
                 lineColor = 'bg-[#D9D9D9]';
               }
 
               // Circle colors
-              let circleClass = 'bg-[#B8B2B5]'; // future grey
+              let circleClass = 'bg-[#B8B2B5]'; // future grey (default)
               if (isRejectedStep) {
-                circleClass = 'bg-[#FFCDCD] text-[#A12632]'; // light red for rejected
+                circleClass = 'bg-[#A12632] text-white';
+              } else if (isExpiredStep) {
+                circleClass = 'bg-[#6B6468] text-white';        
               } else if (isActive) {
                 circleClass = 'bg-[#7A1F3D] text-white';
+              } else if ((status === 'rejected' || status === 'expired') && idx >= 3) {
+                circleClass = 'bg-[#E5E5E5] text-[#B8B2B5]';   
               }
 
               return (
@@ -326,21 +354,25 @@ export default function BookingDetailsPage() {
                     className={`mt-2 text-[12px] leading-snug font-semibold ${
                       isRejectedStep
                         ? 'text-[#A12632]'  // rejected word red
-                        : isDone
-                          ? 'text-[#17703A]' // done green
-                          : isCurrent
-                            ? 'text-[#7A1F3D]' // current maroon
-                            : 'text-[rgba(0,0,0,0.53)]'
-                    }`}
-                  >
+                        : isExpiredStep
+                          ? 'text-[#6B6468]'  // expired word dark grey
+                          : isDone
+                            ? 'text-[#17703A]' // done green
+                            : isCurrent
+                              ? 'text-[#7A1F3D]' // current maroon
+                              : (status === 'rejected' || status === 'expired') && idx >= 3
+                                ? 'text-[#C7C2C4]'   // faded text for steps after rejection
+                                : 'text-[rgba(0,0,0,0.53)]'
+                      }`}
+                    >
                     {s.label}
                   </p>
 
-                  {s.date && (
+                  {s.date && (isDone || isRejectedStep || isExpiredStep) && (
                     <p className="mt-0.5 text-[11px] text-[#6B6468] leading-tight">
-                      {s.date}
-                    </p>
-                  )}
+                  {s.date}
+                  </p>
+                )}
                 </li>
               );
             })}
@@ -362,7 +394,7 @@ export default function BookingDetailsPage() {
             </div>
 
             <div className="border-t border-[#E3DEE0] px-5 py-4">
-              <h3 className="text-base font-semibold mb-3">Fee Details</h3>
+              <h3 className="text-base font-semibold mb-4">Fee Details</h3>
               <div className="space-y-3 text-sm">
                 <div className="flex items-start justify-between gap-4">
                   <div>
@@ -441,30 +473,6 @@ export default function BookingDetailsPage() {
                 )}
               </div>
 
-              {isClub && (
-                <div className="rounded-xl border border-[#E3DEE0] bg-[#FAF8F9] p-4">
-                  <p className="text-sm font-semibold mb-2">Club Approval Letter Placement</p>
-                  {booking.approval_letter_url ? (
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                      <p className="text-xs text-[#6B6468] truncate sm:max-w-[260px]">
-                        Current: {fileName}
-                      </p>
-                      <a
-                        href={booking.approval_letter_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-xs font-semibold text-[#7A1F3D] hover:underline w-fit"
-                      >
-                        View / Download →
-                      </a>
-                    </div>
-                  ) : (
-                    <p className="text-xs text-[#A12632]">
-                      ⚠ No approval letter uploaded yet. Please upload one from the booking form.
-                    </p>
-                  )}
-                </div>
-              )}
             </div>
           </section>
         </div>
@@ -512,7 +520,7 @@ function SummaryRow({ icon, label, value }) {
 
 function InfoLine({ label, value }) {
   return (
-    <div className="flex flex-col sm:flex-row sm:gap-2">
+    <div className="grid grid-cols-[150px_1fr] gap-2 text-sm">
       <span className="font-semibold shrink-0">{label}:</span>
       <span className="break-words">{value}</span>
     </div>
