@@ -69,7 +69,7 @@ export default function BookingDetailsPage() {
             booking_id, booking_ref, event_name, purpose,
             start_time, end_time, booking_type, expected_attendees,
             approval_letter_url, submitted_at, status, quoted_rate,
-            quoted_deposit, paid_at, rejection_reason,
+            quoted_deposit, paid_at, approved_at, payment_exempt, rejection_reason,
             profiles!bookings_profile_id_fkey ( full_name, matric_no, role ),
             venues ( venue_id, venue_name, is_shared, capacity )
           `)
@@ -176,6 +176,7 @@ export default function BookingDetailsPage() {
   const stepStates = (() => {
     const submittedAt = fmtStepDate(booking.submitted_at);
     const paidAt = fmtStepDate(booking.paid_at);
+    const approvedAt = fmtStepDate(booking.approved_at);
 
     const step3Label =
       isRejected ? 'Rejected'
@@ -229,8 +230,8 @@ export default function BookingDetailsPage() {
         set(0, 'done', submittedAt);
         set(1, 'done', submittedAt);
         set(2, 'done', submittedAt);
-        set(3, 'done', paidAt || submittedAt);
-        set(4, 'done', paidAt || submittedAt);
+        set(3, 'done', paidAt || approvedAt || submittedAt);
+        set(4, 'done', paidAt || approvedAt || submittedAt);
         break;
 
       case 'rejected':
@@ -273,6 +274,12 @@ export default function BookingDetailsPage() {
           </span>
         </div>
         <p className="mt-1 text-[13px] text-[#6B6468]">Booking ID: {bookingRef}</p>
+        {booking.payment_exempt && (
+          <div className="mt-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-xs text-green-800">
+            <strong>Payment not required:</strong> This venue has no rental fee, so no payment was needed.
+              Your booking was confirmed automatically upon approval.
+          </div>
+        )}
 
         {/* Stepper */}
         <section className="mt-8 overflow-x-auto pb-2">
