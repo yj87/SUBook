@@ -5,7 +5,6 @@ import { createClient } from '@supabase/supabase-js';
 const router = express.Router();
 console.log('[chat] chatRouter module loaded');
 
-// ── Gemini client with faster retry ──────────────────────────────
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_CHAT_API_KEY,
   httpOptions: {
@@ -18,10 +17,8 @@ const ai = new GoogleGenAI({
   },
 });
 
-// Try these models in order if one is overloaded
 const MODEL_CANDIDATES = ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-2.0-flash'];
 
-// ── Supabase client ───────────────────────────────────────────────
 const rawSupabaseUrl = process.env.SUPABASE_URL || '';
 const cleanSupabaseUrl = rawSupabaseUrl.replace(/\/rest\/v1\/?$/, '');
 
@@ -32,7 +29,10 @@ const supabase =
 
 const USE_DYNAMIC_VENUES = true;
 
-// ── Approach A: Static SUBook Knowledge Base ─────────────────────
+// In-memory cache for identical questions (1 hour TTL)
+const CACHE = new Map();
+const CACHE_TTL = 60 * 60 * 1000;
+
 const STATIC_KNOWLEDGE = `
 You are the SUBook assistant for Universiti Teknologi Malaysia (UTM).
 SUBook is a venue booking system for students and club representatives.
@@ -72,7 +72,6 @@ STRICT RULES:
 - Keep answers short, friendly, and specific.
 `;
 
-// ── Approach B: Live venue list from Supabase ────────────────────
 async function getLiveVenuesContext() {
   if (!USE_DYNAMIC_VENUES || !supabase) return '';
   try {
@@ -99,7 +98,6 @@ async function getLiveVenuesContext() {
   }
 }
 
-// ── I2: Fallback response ────────────────────────────────────────
 function buildFallbackResponse() {
   return {
     reply:
@@ -119,7 +117,6 @@ function buildFallbackResponse() {
   };
 }
 
-// ── POST /api/chat ───────────────────────────────────────────────
 router.post('/api/chat', async (req, res) => {
   const { messages } = req.body;
 
@@ -129,6 +126,13 @@ router.post('/api/chat', async (req, res) => {
 
   if (!process.env.GEMINI_CHAT_API_KEY) {
     return res.status(500).json({ error: 'GEMINI_CHAT_API_KEY is not configured on the server' });
+  }
+
+  // Server-side cache check
+  const lastMsg = messages[messages.length - 1].content.toLowerCase().trim();
+  const cached = CACHE.get(lastMsg);
+  if (cached && Date.now() - cached.ts < CACHE_TTL) {
+    return res.json({ reply: cached.reply, fallback: false });
   }
 
   try {
@@ -147,7 +151,6 @@ router.post('/api/chat', async (req, res) => {
       })),
     ];
 
-    // Try each model in order until one succeeds
     let result;
     let lastError;
     for (const modelName of MODEL_CANDIDATES) {
@@ -173,11 +176,13 @@ router.post('/api/chat', async (req, res) => {
       reply.includes('[FALLBACK]') ||
       /i don'?t know|cannot answer|not sure|no information|outside my/i.test(reply);
 
-    if (isFallback) {
-      return res.json(buildFallbackResponse());
-    }
+    if (isFallback) return res.json(buildFallbackResponse());
 
     reply = reply.replace('[FALLBACK]', '').trim();
+
+    // Save to server cache
+    CACHE.set(lastMsg, { reply, ts: Date.now() });
+
     return res.json({ reply, fallback: false });
   } catch (err) {
     console.error('[chat] Gemini error:', err);

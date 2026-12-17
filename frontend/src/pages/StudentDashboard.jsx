@@ -13,7 +13,6 @@ export default function StudentDashboard() {
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
 
-  // Warm up Render backend (free tier sleeps after 15 min)
   useEffect(() => {
     fetch(`${API}/`).catch(() => {});
   }, []);
@@ -25,9 +24,7 @@ export default function StudentDashboard() {
         .select('*')
         .order('event_date', { ascending: true });
 
-      if (!error) {
-        setEvents(data || []);
-      }
+      if (!error) setEvents(data || []);
       setLoading(false);
     };
 
@@ -83,7 +80,6 @@ export default function StudentDashboard() {
         )}
       </main>
 
-      {/* Floating AI Button */}
       <button
         onClick={() => setIsChatOpen((prev) => !prev)}
         aria-label="Open SUBook AI Chatbot"
@@ -98,9 +94,7 @@ export default function StudentDashboard() {
         )}
       </button>
 
-      {/* Chat Popup */}
       <ChatBot isOpen={isChatOpen} onClose={() => setIsChatOpen(false)} />
-
       <ProfileModal isOpen={isProfileOpen} onClose={() => setIsProfileOpen(false)} />
     </div>
   );
