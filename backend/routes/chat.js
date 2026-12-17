@@ -11,10 +11,10 @@ const ai = new GoogleGenAI({
 });
 
 const MODEL_CANDIDATES = [
-  'gemini-3.5-flash-lite',   // Google's recommended free model (separate quota from 3.8)
-  'gemini-3.1-flash-lite',   // backup free model
-  'gemini-3.6-flash',        // backup
-  'gemini-3.8-flash',        // resets daily; works again after quota reset
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+  'gemini-3.6-flash',
+  'gemini-3.8-flash', // re-enabled after daily quota resets
 ];
 const MODEL_TIMEOUT_MS = 8000;
 
@@ -36,7 +36,7 @@ You help students and club representatives with venue bookings, events, payments
 
 === STUDENT FAQ ===
 1. How do I book a venue at the Student Union Building (SUB)?
-Go to "Venue & Booking" → "Book Venue". Browse venues, check the real-time availability calendar, select date/time. Fill booking form (event details, purpose, expected attendance). Individual students do NOT need an approval letter. Submit → MPP Admin reviews.
+Go to "Venue & Booking" → "Book Venue". Browse venues, check the real-time availability calendar, select date/time. Fill booking form (event details, purpose, expected attendance). Individual students NEVER need an approval letter, regardless of venue. Submit → MPP Admin reviews.
 [REDIRECT:/venues|Book Venue]
 
 2. How do I register for an event?
@@ -96,7 +96,10 @@ Yes. Submit separate booking requests for each venue. Select same date/timings f
 - Bookings require at least 3 calendar days advance notice.
 - Minimum 1 hour, maximum 16 hours for hourly bookings.
 - Max 7 consecutive days for daily bookings (8:00 AM – 12:00 AM).
-- Club events require an approval letter. Shared venues do not.
+- Approval letter rule:
+  - Individual students: NEVER need an approval letter (any venue).
+  - Club representatives: MUST upload an approval letter for exclusive venues (is_shared = false).
+  - Shared venues: no approval letter needed for anyone.
 - Club rates are lower than student rates; SUBook does NOT offer extra club discounts beyond the standard club rate.
 - Payment window is strictly 24 hours after MPP approval.
 - Unpaid bookings auto-cancel and release the slot.
@@ -132,8 +135,12 @@ Do NOT invent dates, times, or attendees. If the data is not in CURRENT VENUES o
 1. Answer ONLY about SUBook (UTM venue booking, events, payments, approvals, FAQs, MPP contact, terms, venues, bookings).
 2. If the user asks about anything outside SUBook (weather, news, coding, other universities), reply with exactly: [FALLBACK]
 3. Do NOT invent venue capacities, prices, or booking statuses. If not in the data provided, reply [FALLBACK].
-4. Keep answers short, friendly, clear, and structured. Use bullet points where helpful.
-5. When redirecting the user to a page, append a special tag at the very end of your reply in this exact format:
+4. Keep answers short, friendly, clear, and structured.
+5. Formatting rules:
+   - Use **bold** for venue names, important numbers, and headings.
+   - When listing venues or steps, use a NUMBERED list (1. 2. 3.), not bullet points.
+   - Keep each list item on its own line.
+6. When redirecting the user to a page, append a special tag at the very end of your reply in this exact format:
    [REDIRECT:/path|Button Label]
    Example: [REDIRECT:/venues|Book Venue]
    Example: [REDIRECT:/faq|View FAQ]
@@ -170,7 +177,7 @@ async function getLiveVenuesContext() {
   }
 }
 
-// ── Live Bookings (dates, times, attendees, status) ───────────────
+// ── Live Bookings ─────────────────────────────────────────────────
 async function getLiveBookingsContext() {
   if (!supabase) return '';
   try {
@@ -309,7 +316,6 @@ router.post('/api/chat', async (req, res) => {
       return res.json(payload);
     }
 
-    // Parse [REDIRECT:/path|Label]
     const redirects = [];
     reply = reply
       .replace(/\[REDIRECT:([^|\]]+)\|([^\]]+)\]/g, (_, path, label) => {
@@ -327,32 +333,6 @@ router.post('/api/chat', async (req, res) => {
     console.error('[chat] Gemini error:', err);
     return res.json(buildServiceBusyResponse());
   }
-});
-
-// TEMPORARY: check which models actually work for your API key
-router.get('/api/chat/models', async (req, res) => {
-  const candidates = [
-    'gemini-3.5-flash-lite',
-    'gemini-3.1-flash-lite',
-    'gemini-3.6-flash',
-    'gemini-3.8-flash',
-    'gemini-2.5-flash',
-    'gemini-2.0-flash',
-  ];
-  const results = {};
-  for (const m of candidates) {
-    try {
-      await ai.models.generateContent({
-        model: m,
-        contents: [{ role: 'user', parts: [{ text: 'ping' }] }],
-        config: { maxOutputTokens: 5 },
-      });
-      results[m] = 'OK';
-    } catch (e) {
-      results[m] = `${e.status || 'ERR'}: ${(e.message || '').slice(0, 120)}`;
-    }
-  }
-  res.json(results);
 });
 
 export default router;
