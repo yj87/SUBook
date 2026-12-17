@@ -10,7 +10,7 @@ const ai = new GoogleGenAI({
   httpOptions: { retryOptions: { attempts: 1 } },
 });
 
-const MODEL_CANDIDATES = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+const MODEL_CANDIDATES = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-3.5-flash-lite',  'gemini-3.6-flash', 'gemini-3.1-flash-lite', 'gemini-3.8-flash', 'gemini-3.9-flash', 'gemini-4.0-flash', 'gemini-4.1-flash', 'gemini-4.2-flash', 'gemini-4.3-flash', 'gemini-4.4-flash', 'gemini-4.5-flash', 'gemini-4.6-flash', 'gemini-4.7-flash', 'gemini-4.8-flash', 'gemini-4.9-flash'];
 const MODEL_TIMEOUT_MS = 8000;
 
 const rawSupabaseUrl = process.env.SUPABASE_URL || '';
