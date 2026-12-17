@@ -155,16 +155,9 @@ export default function BookingHistory() {
 
           <div className="min-w-0 flex-1">
             <p className="text-base font-bold text-[#A12632]">
-              <span className="inline-flex items-center gap-1.5">
-              <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-[#A12632] px-2 text-xs font-bold text-white">
-                {awaitingCount}
-              </span>
-              <span>
-                {awaitingCount === 1
-                  ? 'booking awaiting payment'
-                  : 'bookings awaiting payment'}
-              </span>
-              </span>
+              {awaitingCount === 1
+              ? <>You have{' '}<span className="mx-1.5">1</span>{' '}booking awaiting payment</>
+              : `You have ${awaitingCount} bookings awaiting payment`}
             </p>
             <p className="mt-1 text-xs leading-relaxed text-[#7A1F3D]">
             {awaitingCount > 1 ? (
