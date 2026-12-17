@@ -160,7 +160,7 @@ export default function BookingDetailsPage() {
 
   const eventEnd = booking.end_time ? new Date(booking.end_time) : null;
   const isPastBooking = eventEnd ? eventEnd.getTime() < Date.now() : false;
-  const needsRefund = isConfirmed && isPastBooking;
+  const needsRefund = isConfirmed && isPastBooking && !booking.payment_exempt;
 
   const badge = STATUS_BADGE[status] || STATUS_BADGE.cancelled;
 
@@ -491,7 +491,18 @@ export default function BookingDetailsPage() {
 
             {needsRefund && (
               <button
-                onClick={() => navigate(`/booking/${booking.booking_id}/refund`)}
+                onClick={() => {
+                  const phone = '60184651064'; 
+                  const message = encodeURIComponent(
+                    `Hello MPP, I would like to request a deposit refund for my venue booking.\n\n` +
+                    `Booking Reference: ${bookingRef}\n` +
+                    `Venue: ${venueName}\n` +
+                    `Event Date: ${dateStr}\n` +
+                    `Refundable Deposit: RM${deposit.toFixed(2)}\n\n` +
+                    `Thank you.`
+                  );
+                  window.open(`https://wa.me/${phone}?text=${message}`, '_blank', 'noopener,noreferrer');
+                }}
                 className="rounded-lg bg-[#7A1F3D] px-6 py-3 text-sm font-semibold text-white hover:bg-[#651830] cursor-pointer"
               >
                 Contact for Refund
