@@ -31,7 +31,6 @@ const STATUS_FILTERS = [
   { value: 'payment_submitted',         label: 'Payment Submitted' },
   { value: 'confirmed',                 label: 'Confirmed' },
   { value: 'rejected',                  label: 'Rejected' },
-  { value: 'cancelled',                 label: 'Cancelled' },
   { value: 'expired',                   label: 'Expired' },
 ];
 
@@ -318,7 +317,14 @@ export default function BookingHistory() {
 
           {!loading && !error && filteredBookings.length > 0 && (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[800px] text-left text-sm">
+              <table className="w-full min-w-[800px] table-fixed text-left text-sm">
+                <colgroup>
+                  <col className="w-[20%]" />
+                  <col className="w-[23%]" />
+                  <col className="w-[19%]" />
+                  <col className="w-[22%]" />
+                  <col className="w-[16%]" />
+                </colgroup>
                 <thead className="border-b border-[#E3DEE0] bg-[#FAF9FA]">
                   <tr>
                     <th className="px-6 py-3 text-xs font-semibold text-[#6B6468]">Booking ID</th>
