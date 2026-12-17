@@ -124,17 +124,18 @@ Response time: 2 working days. For urgent matters during office hours, use Teleg
 You have access to:
 1. CURRENT VENUES (live from venues table): venue_name, capacity, is_shared.
 2. CURRENT BOOKINGS (live from bookings table): venue_name, event_name, start_time, end_time, booking_type, expected_attendees, status.
-3. USER'S RECENT BOOKINGS (the logged-in user's own bookings, most recent first).
+3. USER'S RECENT BOOKINGS (the logged-in user's own bookings updated/submitted within the last 7 days).
 Use this live data to answer questions about:
 - Which venues exist and their capacity
 - Which bookings exist on specific dates/times
 - How many attendees are expected for a booking
 - Which venues are busy or free (based on listed bookings)
-- The logged-in user's own booking status
+- The logged-in user's own booking status (including all recently updated bookings)
 Do NOT invent dates, times, or attendees. If the data is not in CURRENT VENUES, CURRENT BOOKINGS, or USER'S RECENT BOOKINGS, say so and use [FALLBACK] if unsure.
 
 When the user asks about their own booking status:
-- Look at USER'S RECENT BOOKINGS. Summarize the most recent booking: venue, date/time, status, and reason if rejected.
+- Look at USER'S RECENT BOOKINGS. List ALL recently updated bookings (not just one) with: venue, date/time, status, and reason if rejected.
+- Group them clearly (e.g. 1. ... 2. ... 3. ...).
 - Always append [REDIRECT:/booking-history|View Booking History] at the end.
 - If there are no personal bookings listed, tell them they have none yet and append [REDIRECT:/venues|Book a Venue].
 
@@ -227,7 +228,7 @@ async function getLiveBookingsContext() {
   }
 }
 
-// ── User's own recent bookings ────────────────────────────────────
+// ── User's recently updated/submitted bookings (last 7 days) ──────
 async function getUserBookingsContext(authToken) {
   if (!supabase || !authToken) return { text: '', hasBookings: false };
 
@@ -235,33 +236,61 @@ async function getUserBookingsContext(authToken) {
     const { data: { user }, error: authErr } = await supabase.auth.getUser(authToken);
     if (authErr || !user) return { text: '', hasBookings: false };
 
-    const { data, error } = await supabase
+    // Last 7 days window
+    const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+
+    // Fetch bookings updated OR submitted within last 7 days
+    const { data: updatedData, error: updErr } = await supabase
       .from('bookings')
       .select(`
         booking_id, booking_ref, event_name, start_time, end_time,
         booking_type, expected_attendees, status, rejection_reason,
+        submitted_at, updated_at,
         venues ( venue_name )
       `)
       .eq('profile_id', user.id)
-      .order('submitted_at', { ascending: false })
-      .limit(3);
+      .or(`updated_at.gte.${since},submitted_at.gte.${since}`)
+      .order('updated_at', { ascending: false, nullsFirst: false })
+      .limit(15);
 
-    if (error) throw error;
-    if (!data?.length) {
+    if (updErr) throw updErr;
+
+    let rows = updatedData || [];
+
+    // If nothing in last 7 days, fall back to the 3 most recent bookings overall
+    if (rows.length === 0) {
+      const { data: fallback, error: fbErr } = await supabase
+        .from('bookings')
+        .select(`
+          booking_id, booking_ref, event_name, start_time, end_time,
+          booking_type, expected_attendees, status, rejection_reason,
+          submitted_at, updated_at,
+          venues ( venue_name )
+        `)
+        .eq('profile_id', user.id)
+        .order('submitted_at', { ascending: false })
+        .limit(3);
+
+      if (fbErr) throw fbErr;
+      rows = fallback || [];
+    }
+
+    if (rows.length === 0) {
       return { text: "\nUSER'S RECENT BOOKINGS: none yet.", hasBookings: false };
     }
 
-    const lines = data.map((b) => {
+    const lines = rows.map((b) => {
       const venue = b.venues?.venue_name || '?';
       const start = b.start_time ? new Date(b.start_time).toISOString() : '?';
       const end = b.end_time ? new Date(b.end_time).toISOString() : '?';
       const ref = b.booking_ref || b.booking_id;
       const reason = b.rejection_reason ? ` | rejection: ${b.rejection_reason}` : '';
-      return `- [${ref}] ${venue} | "${b.event_name || '—'}" | ${b.booking_type || 'hourly'} | ${start} → ${end} | ${b.expected_attendees ?? '?'} pax | status: ${b.status}${reason}`;
+      const updated = b.updated_at ? new Date(b.updated_at).toISOString() : (b.submitted_at ? new Date(b.submitted_at).toISOString() : '?');
+      return `- [${ref}] ${venue} | "${b.event_name || '—'}" | ${b.booking_type || 'hourly'} | ${start} → ${end} | ${b.expected_attendees ?? '?'} pax | status: ${b.status} | updated: ${updated}${reason}`;
     });
 
     return {
-      text: `\nUSER'S RECENT BOOKINGS (most recent first):\n${lines.join('\n')}`,
+      text: `\nUSER'S RECENT BOOKINGS (updated/submitted within last 7 days, most recent first):\n${lines.join('\n')}`,
       hasBookings: true,
     };
   } catch (err) {
@@ -328,7 +357,7 @@ router.post('/api/chat', async (req, res) => {
       STATIC_KNOWLEDGE + venuesCtx + bookingsCtx + userBookings.text;
 
     const extraInstruction = userBookings.hasBookings
-      ? `\n\nThis user has personal bookings (see USER'S RECENT BOOKINGS). If they ask about their booking status, summarize the most recent one and append [REDIRECT:/booking-history|View Booking History].`
+      ? `\n\nThis user has personal bookings in USER'S RECENT BOOKINGS. If they ask about their booking status, list ALL recently updated bookings shown there (not only the latest), with venue, date/time, and status. End with [REDIRECT:/booking-history|View Booking History].`
       : `\n\nThis user has no personal bookings yet. If they ask about their booking status, say they have none yet and append [REDIRECT:/venues|Book a Venue].`;
 
     const contents = [
