@@ -5,6 +5,7 @@ import bookingRoutes from './routes/bookings.js';
 import venueRoutes from './routes/venues.js';
 import ocrRoutes from './routes/ocr.js';
 import paymentRoutes from './routes/payments.js';
+import chatRouter from './routes/chat.js';
 
 dotenv.config();
 
@@ -62,8 +63,12 @@ console.log("Booking Routes loaded:", typeof bookingRoutes);
 console.log("=======================");
 app.use('/api/bookings', bookingRoutes);
 app.use('/api/payments', paymentRoutes);
+app.use(chatRouter);
 app.use('/api', venueRoutes);
 app.use(ocrRoutes);
+
+console.log('Chat Routes loaded:', typeof chatRouter);   // ← ADD THIS LINE
+console.log('Chat router stack:', chatRouter.stack?.map((l) => l.route?.path || l.name));
 
 const PORT = process.env.PORT || 5000;
 if (process.env.NODE_ENV !== 'test' && !process.env.VERCEL) {
