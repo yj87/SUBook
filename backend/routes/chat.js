@@ -9,15 +9,16 @@ const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_CHAT_API_KEY,
   httpOptions: {
     retryOptions: {
-      attempts: 2,
-      initialDelay: 0.5,
-      maxDelay: 2.0,
-      httpStatusCodes: [503, 429],
+      attempts: 1,
     },
   },
 });
 
-const MODEL_CANDIDATES = ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-2.0-flash'];
+// Fix 4: fastest / least overloaded models first
+const MODEL_CANDIDATES = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+
+// Fix 3: 8 seconds per model
+const MODEL_TIMEOUT_MS = 8000;
 
 const rawSupabaseUrl = process.env.SUPABASE_URL || '';
 const cleanSupabaseUrl = rawSupabaseUrl.replace(/\/rest\/v1\/?$/, '');
@@ -29,7 +30,6 @@ const supabase =
 
 const USE_DYNAMIC_VENUES = true;
 
-// In-memory cache for identical questions (1 hour TTL)
 const CACHE = new Map();
 const CACHE_TTL = 60 * 60 * 1000;
 
@@ -52,6 +52,7 @@ BOOKING RULES:
 - The deposit is refundable after the event, subject to venue condition.
 - Shared venues do not need an approval letter.
 - Hourly bookings use a standard rate; daily bookings use a whole-day rate (8:00 AM – 12:00 AM).
+- SUBook does NOT offer club discounts. Standard rates apply to everyone.
 
 HOW TO BOOK:
 1. Go to Book Venue.
@@ -69,7 +70,7 @@ CONTACT & HELP:
 STRICT RULES:
 - If the user asks about ANYTHING outside SUBook (weather, news, general knowledge, coding help, other universities), you MUST reply with exactly: [FALLBACK]
 - Do not make up venue capacities, prices, or booking statuses. If you do not have the info, reply [FALLBACK].
-- Keep answers short, friendly, and specific.
+- Keep answers short, friendly, and specific. Max 3 sentences.
 `;
 
 async function getLiveVenuesContext() {
@@ -93,7 +94,7 @@ async function getLiveVenuesContext() {
         .join('\n')
     );
   } catch (err) {
-    console.warn('[chat] Live venue fetch failed, using static knowledge only:', err.message);
+    console.warn('[chat] Live venue fetch failed:', err.message);
     return '';
   }
 }
@@ -117,6 +118,19 @@ function buildFallbackResponse() {
   };
 }
 
+// Fix 2: friendly fallback when all models fail
+function buildServiceBusyResponse() {
+  return {
+    reply:
+      "I'm having trouble reaching the AI right now (the service is temporarily busy).\n\n" +
+      "Here's what I can help with instantly:\n" +
+      '• Venue Recommendations\n• Find Upcoming Events\n• Ask About Booking Fees\n• Check Booking Status\n• Contact MPP\n• Report a Lost Item\n\n' +
+      'You can also check the FAQ page: /faq',
+    fallback: true,
+    contact: { faqUrl: '/faq' },
+  };
+}
+
 router.post('/api/chat', async (req, res) => {
   const { messages } = req.body;
 
@@ -128,7 +142,6 @@ router.post('/api/chat', async (req, res) => {
     return res.status(500).json({ error: 'GEMINI_CHAT_API_KEY is not configured on the server' });
   }
 
-  // Server-side cache check
   const lastMsg = messages[messages.length - 1].content.toLowerCase().trim();
   const cached = CACHE.get(lastMsg);
   if (cached && Date.now() - cached.ts < CACHE_TTL) {
@@ -153,20 +166,25 @@ router.post('/api/chat', async (req, res) => {
 
     let result;
     let lastError;
+
     for (const modelName of MODEL_CANDIDATES) {
       try {
-        result = await ai.models.generateContent({
+        const timeoutPromise = new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('Model timeout')), MODEL_TIMEOUT_MS)
+        );
+        const generatePromise = ai.models.generateContent({
           model: modelName,
           contents,
-          config: { temperature: 0.1, maxOutputTokens: 400 },
+          config: { temperature: 0.1, maxOutputTokens: 250 },
         });
+        result = await Promise.race([generatePromise, timeoutPromise]);
         break;
       } catch (err) {
         lastError = err;
         console.warn(`[chat] model ${modelName} failed:`, err.message);
-        if (![429, 503].includes(err.status)) throw err;
       }
     }
+
     if (!result) throw lastError;
 
     let reply = result.text?.trim() || '';
@@ -180,19 +198,13 @@ router.post('/api/chat', async (req, res) => {
 
     reply = reply.replace('[FALLBACK]', '').trim();
 
-    // Save to server cache
     CACHE.set(lastMsg, { reply, ts: Date.now() });
 
     return res.json({ reply, fallback: false });
   } catch (err) {
     console.error('[chat] Gemini error:', err);
-    const isOverload = err.status === 503 || /high demand|overloaded/i.test(err.message || '');
-    return res.status(500).json({
-      error: isOverload
-        ? 'The AI assistant is temporarily busy. Please try again in a few seconds.'
-        : 'Chat service failed',
-      details: err.message,
-    });
+    // Fix 2: no more 500 — return friendly fallback
+    return res.json(buildServiceBusyResponse());
   }
 });
 
