@@ -98,18 +98,24 @@ export default function BookingHistory() {
   ).length;
 
   const filteredBookings = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return bookings.filter((booking) => {
-      const matchesStatus = statusFilter === 'all' || booking.status === statusFilter;
-      const matchesSearch =
-        !q ||
-        (booking.booking_ref || '').toLowerCase().includes(q) ||
-        (booking.venues?.venue_name || '').toLowerCase().includes(q) ||
-        (booking.purpose || '').toLowerCase().includes(q) ||
-        (booking.event_name || '').toLowerCase().includes(q);
-      return matchesStatus && matchesSearch;
-    });
-  }, [bookings, searchQuery, statusFilter]);
+  const q = searchQuery.trim().toLowerCase();
+  const filtered = bookings.filter((booking) => {
+    const matchesStatus = statusFilter === 'all' || booking.status === statusFilter;
+    const matchesSearch =
+      !q ||
+      (booking.booking_ref || '').toLowerCase().includes(q) ||
+      (booking.venues?.venue_name || '').toLowerCase().includes(q) ||
+      (booking.purpose || '').toLowerCase().includes(q) ||
+      (booking.event_name || '').toLowerCase().includes(q);
+    return matchesStatus && matchesSearch;
+  });
+
+  return [...filtered].sort((a, b) => {
+    const aAwaiting = a.status === 'approved_awaiting_payment' ? 1 : 0;
+    const bAwaiting = b.status === 'approved_awaiting_payment' ? 1 : 0;
+    return bAwaiting - aAwaiting;
+  });
+}, [bookings, searchQuery, statusFilter]);
 
   const hasActiveFilters = statusFilter !== 'all' || searchQuery.trim() !== '';
 
@@ -140,36 +146,40 @@ export default function BookingHistory() {
                 strokeWidth="2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-              >
+                >
                 <circle cx="12" cy="12" r="10" />
                 <line x1="12" y1="8" x2="12" y2="12" />
                 <line x1="12" y1="16" x2="12.01" y2="16" />
               </svg>
             </div>
 
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-bold text-[#A12632]">
+          <div className="min-w-0 flex-1">
+            <p className="text-base font-bold text-[#A12632]">
+              <span className="inline-flex items-center gap-1.5">
+              <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-[#A12632] px-2 text-xs font-bold text-white">
+                {awaitingCount}
+              </span>
+              <span>
                 {awaitingCount === 1
-                  ? 'Payment required within 24 hours'
-                  : `${awaitingCount} bookings awaiting payment`}
-              </p>
-              <p className="mt-1 text-xs leading-relaxed text-[#7A1F3D]">
-                {awaitingCount > 1 ? (
-                  <>
-                    You have <strong className="font-semibold">{awaitingCount} bookings</strong>{' '}
-                    awaiting payment. Use the{' '}
-                    <strong className="font-semibold">"Proceed to Payment"</strong> button on
-                    each row below to pay the correct booking.
-                  </>
-                ) : (
-                  <>
-                    Your booking will be automatically cancelled if payment isn't completed
-                    by the deadline. Use the{' '}
-                    <strong className="font-semibold">"Proceed to Payment"</strong> button
-                    below to pay.
-                  </>
-                )}
-              </p>
+                  ? 'booking awaiting payment'
+                  : 'bookings awaiting payment'}
+              </span>
+              </span>
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-[#7A1F3D]">
+            {awaitingCount > 1 ? (
+              <>
+              You have <strong className="font-semibold">{awaitingCount} bookings</strong>{' '}
+              awaiting payment. Open each booking below to complete payment before its
+              deadline — unpaid bookings are automatically cancelled.
+              </>
+            ) : (
+              <>
+              Your booking will be automatically cancelled if payment isn't completed by
+              the deadline. Open the booking below to complete payment.
+              </>
+            )}
+            </p>
             </div>
           </div>
         )}
@@ -344,7 +354,12 @@ export default function BookingHistory() {
                       : `${TIME_FMT.format(new Date(booking.start_time))}–${TIME_FMT.format(new Date(booking.end_time))}`;
 
                     return (
-                      <tr key={booking.booking_id} className="border-b border-[#E3DEE0] last:border-b-0">
+                      <tr
+                        key={booking.booking_id}
+                          className={`border-b border-[#E3DEE0] last:border-b-0 ${
+                          booking.status === 'approved_awaiting_payment' ? 'bg-[#FFFBEB]' : ''
+                        }`}
+                      >
                         <td className="px-6 py-4">
                           <p className="font-mono text-xs font-semibold text-[#1F1A1C]">
                             {booking.booking_ref || '—'}
@@ -368,21 +383,16 @@ export default function BookingHistory() {
                           </span>
                         </td>
                         <td className="px-6 py-4">
-                          {booking.status === 'approved_awaiting_payment' ? (
-                            <button
-                              onClick={() => navigate(`/booking/${booking.booking_id}/payment`)}
-                              className="cursor-pointer whitespace-nowrap rounded-lg bg-[#F2B705] px-4 py-2 text-xs font-semibold text-[#1F1A1C] hover:bg-yellow-500"
-                            >
-                              Proceed to Payment
-                            </button>
-                          ) : (
-                            <button
-                              onClick={() => navigate(`/booking/${booking.booking_id}`)}
-                              className="cursor-pointer whitespace-nowrap rounded-lg bg-[#7A1F3D] px-4 py-2 text-xs font-semibold text-white hover:bg-[#651830]"
+                          <button
+                            onClick={() => navigate(`/booking/${booking.booking_id}`)}
+                            className={`cursor-pointer whitespace-nowrap rounded-lg px-4 py-2 text-xs font-semibold ${
+                              booking.status === 'approved_awaiting_payment'
+                                ? 'bg-[#F2B705] text-[#1F1A1C] hover:bg-yellow-500'
+                                : 'bg-[#7A1F3D] text-white hover:bg-[#651830]'
+                              }`}
                             >
                               View Details
-                            </button>
-                          )}
+                          </button>
                         </td>
                       </tr>
                     );
