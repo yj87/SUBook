@@ -3,11 +3,19 @@ import { supabase } from '../supabaseClient';
 import EventCard from '../components/EventCard';
 import ProfileModal from '../components/ProfileModal';
 import TopNavbar from '../components/TopNavbar';
+import ChatBot from '../components/ChatBot';
+
+const API = 'https://subook.onrender.com';
 
 export default function StudentDashboard() {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [isChatOpen, setIsChatOpen] = useState(false);
+
+  useEffect(() => {
+    fetch(`${API}/`).catch(() => {});
+  }, []);
 
   useEffect(() => {
     const fetchEvents = async () => {
@@ -16,9 +24,7 @@ export default function StudentDashboard() {
         .select('*')
         .order('event_date', { ascending: true });
 
-      if (!error) {
-        setEvents(data || []);
-      }
+      if (!error) setEvents(data || []);
       setLoading(false);
     };
 
@@ -50,7 +56,7 @@ export default function StudentDashboard() {
 
       <main className="max-w-7xl mx-auto w-full px-8 py-8 flex-grow">
         <h3 className="text-[#1F1A1C] text-xl font-bold mb-6">Upcoming & ongoing events</h3>
-        
+
         {loading ? (
           <p className="text-[#6B6468]">Loading events...</p>
         ) : events.length === 0 ? (
@@ -58,7 +64,7 @@ export default function StudentDashboard() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {events.map((event) => (
-              <EventCard 
+              <EventCard
                 key={event.event_id}
                 title={event.event_name}
                 club={event.club_name}
@@ -74,10 +80,21 @@ export default function StudentDashboard() {
         )}
       </main>
 
-      <button className="fixed bottom-8 right-8 bg-[#7A1F3D] w-16 h-16 rounded-full flex items-center justify-center shadow-lg hover:bg-[#5c162d] transition-colors z-50 cursor-pointer">
-        <span className="text-white text-lg font-bold">AI</span>
+      <button
+        onClick={() => setIsChatOpen((prev) => !prev)}
+        aria-label="Open SUBook AI Chatbot"
+        className="fixed bottom-8 right-8 bg-gradient-to-br from-[#7A1F3D] to-[#5c162d] w-16 h-16 rounded-full flex items-center justify-center shadow-xl hover:scale-105 active:scale-95 transition-all z-50 cursor-pointer ring-4 ring-white/60"
+      >
+        {isChatOpen ? (
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round">
+            <path d="M18 6L6 18M6 6l12 12" />
+          </svg>
+        ) : (
+          <span className="text-white text-lg font-bold tracking-wide">AI</span>
+        )}
       </button>
 
+      <ChatBot isOpen={isChatOpen} onClose={() => setIsChatOpen(false)} />
       <ProfileModal isOpen={isProfileOpen} onClose={() => setIsProfileOpen(false)} />
     </div>
   );
