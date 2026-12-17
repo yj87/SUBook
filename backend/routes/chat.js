@@ -24,7 +24,7 @@ const supabase =
 const CACHE = new Map();
 const CACHE_TTL = 60 * 60 * 1000;
 
-// ── FULL KNOWLEDGE BASE FROM YOUR FAQ / CONTACT / TERMS FILES ──────
+// ── KNOWLEDGE BASE ────────────────────────────────────────────────
 const STATIC_KNOWLEDGE = `
 You are the SUBook AI Assistant for Universiti Teknologi Malaysia (UTM).
 You help students and club representatives with venue bookings, events, payments, approvals, FAQs, and MPP contact.
@@ -98,7 +98,7 @@ Yes. Submit separate booking requests for each venue. Select same date/timings f
 - Refunds: requests must be made 3–4 days before booking date. Approved refunds via HitPay within 5–10 business days. No refunds for no-shows/late cancellations. Full refund if cancelled by MPP.
 - Damage to venues may be charged to the user/club.
 - Confirmed bookings cannot be self-cancelled; contact MPP.
-- Bookings with failed/pending payments may auto-cancel after 30 minutes (for payment gateway flow).
+- Bookings with failed/pending payments may auto-cancel after 30 minutes.
 
 === CONTACT MPP ===
 - Email: mpp@utm.my
@@ -112,10 +112,21 @@ Yes. Submit separate booking requests for each venue. Select same date/timings f
 Response time: 2 working days. For urgent matters during office hours, use Telegram or Email.
 [REDIRECT:/contact|Contact MPP]
 
+=== LIVE DATA (DATABASE) ===
+You have access to:
+1. CURRENT VENUES (live from venues table): venue_name, capacity, is_shared.
+2. CURRENT BOOKINGS (live from bookings table): venue_name, event_name, start_time, end_time, booking_type, expected_attendees, status.
+Use this live data to answer questions about:
+- Which venues exist and their capacity
+- Which bookings exist on specific dates/times
+- How many attendees are expected for a booking
+- Which venues are busy or free (based on listed bookings)
+Do NOT invent dates, times, or attendees. If the data is not in CURRENT VENUES or CURRENT BOOKINGS, say so and use [FALLBACK] if unsure.
+
 === STRICT RULES ===
-1. Answer ONLY about SUBook (UTM venue booking, events, payments, approvals, FAQs, MPP contact, terms).
+1. Answer ONLY about SUBook (UTM venue booking, events, payments, approvals, FAQs, MPP contact, terms, venues, bookings).
 2. If the user asks about anything outside SUBook (weather, news, coding, other universities), reply with exactly: [FALLBACK]
-3. Do NOT invent venue capacities, prices, or booking statuses. If not in the data below, reply [FALLBACK].
+3. Do NOT invent venue capacities, prices, or booking statuses. If not in the data provided, reply [FALLBACK].
 4. Keep answers short, friendly, clear, and structured. Use bullet points where helpful.
 5. When redirecting the user to a page, append a special tag at the very end of your reply in this exact format:
    [REDIRECT:/path|Button Label]
@@ -127,6 +138,7 @@ Response time: 2 working days. For urgent matters during office hours, use Teleg
    You may include up to 2 redirects at the end.
 `;
 
+// ── Live Venues ───────────────────────────────────────────────────
 async function getLiveVenuesContext() {
   if (!supabase) return '';
   try {
@@ -153,6 +165,49 @@ async function getLiveVenuesContext() {
   }
 }
 
+// ── Live Bookings (dates, times, attendees, status) ───────────────
+async function getLiveBookingsContext() {
+  if (!supabase) return '';
+  try {
+    const nowIso = new Date().toISOString();
+    const { data, error } = await supabase
+      .from('bookings')
+      .select(`
+        booking_id, booking_ref, event_name, start_time, end_time,
+        booking_type, expected_attendees, status,
+        venues ( venue_name )
+      `)
+      .in('status', ['pending_approval', 'approved_awaiting_payment', 'payment_submitted', 'confirmed'])
+      .gte('end_time', nowIso)
+      .order('start_time', { ascending: true })
+      .limit(50);
+
+    if (error) throw error;
+    if (!data?.length) return '\nCURRENT BOOKINGS: none upcoming.';
+
+    return (
+      '\nCURRENT BOOKINGS (live from database, upcoming/active):\n' +
+      data
+        .map((b) => {
+          const venue = b.venues?.venue_name || 'Unknown venue';
+          const start = b.start_time ? new Date(b.start_time).toISOString() : '?';
+          const end = b.end_time ? new Date(b.end_time).toISOString() : '?';
+          const type = b.booking_type || 'hourly';
+          const attendees = b.expected_attendees ?? '?';
+          const status = b.status || 'unknown';
+          const name = b.event_name || '—';
+          const ref = b.booking_ref || b.booking_id;
+          return `- [${ref}] ${venue} | "${name}" | ${type} | ${start} → ${end} | ${attendees} pax | status: ${status}`;
+        })
+        .join('\n')
+    );
+  } catch (err) {
+    console.warn('[chat] Live bookings fetch failed:', err.message);
+    return '';
+  }
+}
+
+// ── Fallbacks ─────────────────────────────────────────────────────
 function buildFallbackResponse() {
   return {
     reply:
@@ -178,6 +233,7 @@ function buildServiceBusyResponse() {
   };
 }
 
+// ── Chat route ────────────────────────────────────────────────────
 router.post('/api/chat', async (req, res) => {
   const { messages } = req.body;
   if (!Array.isArray(messages) || messages.length === 0) {
@@ -194,8 +250,11 @@ router.post('/api/chat', async (req, res) => {
   }
 
   try {
-    const liveContext = await getLiveVenuesContext();
-    const systemPrompt = STATIC_KNOWLEDGE + liveContext;
+    const [venuesCtx, bookingsCtx] = await Promise.all([
+      getLiveVenuesContext(),
+      getLiveBookingsContext(),
+    ]);
+    const systemPrompt = STATIC_KNOWLEDGE + venuesCtx + bookingsCtx;
 
     const contents = [
       {
@@ -245,12 +304,14 @@ router.post('/api/chat', async (req, res) => {
       return res.json(payload);
     }
 
-    // Parse [REDIRECT:/path|Label] tags
+    // Parse [REDIRECT:/path|Label]
     const redirects = [];
-    reply = reply.replace(/\[REDIRECT:([^|\]]+)\|([^\]]+)\]/g, (_, path, label) => {
-      redirects.push({ path: path.trim(), label: label.trim() });
-      return '';
-    }).trim();
+    reply = reply
+      .replace(/\[REDIRECT:([^|\]]+)\|([^\]]+)\]/g, (_, path, label) => {
+        redirects.push({ path: path.trim(), label: label.trim() });
+        return '';
+      })
+      .trim();
 
     reply = reply.replace('[FALLBACK]', '').trim();
 
