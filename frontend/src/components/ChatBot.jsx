@@ -1,10 +1,11 @@
 import { useState, useRef, useEffect } from 'react';
+import { supabase } from '../supabaseClient';
 
 const API = 'https://subook.onrender.com';
 const REQUEST_TIMEOUT_MS = 10000;
 
 const PRESET_ANSWERS = {
-  'Venue Recommendations': `Here are the available venues:\n\n1. **Seminar Hall** (up to 100 pax, exclusive — club approval letter needed)\n2. **Dance Studio** (up to 30 pax, exclusive — club approval letter needed)\n3. **Union Parliament Committee** (capacity 6, shared — no approval letter needed)\n4. **Common Meeting Room** (capacity 13, exclusive — club approval letter needed)\n5. **Small Meeting Room** (capacity 13, exclusive — club approval letter needed)\n\nGo to /venues to see details and book.`,
+  'Venue Recommendations': `Here are the 7 available venues:\n\n1. **Activity Hall** (capacity 20, shared — no approval letter needed)\n2. **Open Space** (capacity 20, shared — no approval letter needed)\n3. **Union Parliament Committee** (capacity 6, shared — no approval letter needed)\n4. **Common Meeting Room** (capacity 13, exclusive — club approval letter needed)\n5. **Dance Studio** (capacity 30, exclusive — club approval letter needed)\n6. **Seminar Hall** (capacity 100, exclusive — club approval letter needed)\n7. **Small Meeting Room** (capacity 13, exclusive — club approval letter needed)\n\nGo to /venues to see details and book.`,
   'Find Upcoming Events': `Check the "Upcoming & ongoing events" section on your dashboard for the latest campus events. You can also click "Events" in the top navigation bar.`,
   'Ask About Booking Fees': `Booking fees depend on venue and duration:\n\n1. **Hourly bookings** use the standard rate (min 1 hr, max 16 hrs)\n2. **Daily bookings** use the whole-day rate (8:00 AM – 12:00 AM, max 7 consecutive days)\n3. A **refundable deposit** is required\n\nClub rates are lower than student rates. SUBook does not offer extra club discounts.`,
   'Check Booking Status': `To check your booking status, open your dashboard → **Booking History**.\n\nStatuses:\n\n1. **Pending Approval** — waiting for MPP\n2. **Approved – Awaiting Payment** — pay within 24 hours\n3. **Payment Submitted** — MPP verifying\n4. **Confirmed** — all done ✅\n5. **Rejected** — view MPP reason in details`,
@@ -15,9 +16,15 @@ const PRESET_ANSWERS = {
 const PRESET_REDIRECTS = {
   'Venue Recommendations': [{ path: '/venues', label: 'Book Venue' }],
   'Find Upcoming Events': [{ path: '/events', label: 'Browse Events' }],
-  'Check Booking Status': [{ path: '/faq', label: 'View FAQ' }],
+  'Check Booking Status': [{ path: '/booking-history', label: 'View Booking History' }],
   'Contact MPP': [{ path: '/contact', label: 'Contact MPP' }],
 };
+
+// Presets that must hit the backend (personal DB query) instead of returning the static string
+const SKIP_PRESET = new Set(['Check Booking Status']);
+
+// Regex that detects personal booking status queries (skip cache + quick keywords)
+const PERSONAL_QUERY = /booking status|my booking|check booking|recent booking|my recent|status of my/i;
 
 const QUICK_KEYWORDS = {
   refund: 'Refunds are processed for confirmed bookings after the event, subject to venue condition. Requests must be made **3–4 days** before the booking date. Approved refunds are returned via HitPay within **5–10 business days**. No refunds for no-shows or late cancellations.',
@@ -37,12 +44,18 @@ const QUICK_KEYWORDS = {
   venues: PRESET_ANSWERS['Venue Recommendations'],
   event: PRESET_ANSWERS['Find Upcoming Events'],
   events: PRESET_ANSWERS['Find Upcoming Events'],
-  status: PRESET_ANSWERS['Check Booking Status'],
-  approve: PRESET_ANSWERS['Check Booking Status'],
-  approval: PRESET_ANSWERS['Check Booking Status'],
   mpp: PRESET_ANSWERS['Contact MPP'],
   contact: PRESET_ANSWERS['Contact MPP'],
   lost: PRESET_ANSWERS['Report a Lost Item'],
+
+  // Individual venue names
+  'activity hall': '**Activity Hall** — capacity 20, shared venue (no approval letter needed). Book at /venues.',
+  'open space': '**Open Space** — capacity 20, shared venue (no approval letter needed). Book at /venues.',
+  'union parliament committee': '**Union Parliament Committee** — capacity 6, shared venue (no approval letter needed). Book at /venues.',
+  'common meeting room': '**Common Meeting Room** — capacity 13, exclusive venue (club approval letter needed). Book at /venues.',
+  'dance studio': '**Dance Studio** — capacity 30, exclusive venue (club approval letter needed). Book at /venues.',
+  'seminar hall': '**Seminar Hall** — capacity 100, exclusive venue (club approval letter needed). Book at /venues.',
+  'small meeting room': '**Small Meeting Room** — capacity 13, exclusive venue (club approval letter needed). Book at /venues.',
 };
 
 const SUGGESTIONS = Object.keys(PRESET_ANSWERS);
@@ -78,8 +91,9 @@ const KEYWORD_MAP = {
 
 const DOMAIN_PHRASES = [
   ...SUGGESTIONS,
-  'venue', 'venues', 'Seminar Hall', 'Dance Studio',
-  'Union Parliament Committee', 'Common Meeting Room', 'Small Meeting Room',
+  'venue', 'venues',
+  'Activity Hall', 'Open Space', 'Union Parliament Committee',
+  'Common Meeting Room', 'Dance Studio', 'Seminar Hall', 'Small Meeting Room',
   'booking', 'book', 'booking fees', 'booking status',
   'approval letter', 'approval', 'MPP', 'refund', 'deposit',
   'event', 'events', 'upcoming events', 'club', 'club discount', 'discount',
@@ -127,7 +141,6 @@ function FormattedText({ text }) {
   lines.forEach((raw, idx) => {
     const line = raw.trimEnd();
 
-    // Numbered list: "1. xxx"
     const numMatch = line.match(/^\s*(\d+)\.\s+(.*)$/);
     if (numMatch) {
       elements.push(
@@ -139,7 +152,6 @@ function FormattedText({ text }) {
       return;
     }
 
-    // Bullet list: "* xxx", "- xxx", "• xxx"
     const bulletMatch = line.match(/^\s*[-*•]\s+(.*)$/);
     if (bulletMatch) {
       elements.push(
@@ -151,13 +163,11 @@ function FormattedText({ text }) {
       return;
     }
 
-    // Empty line → spacer
     if (line.trim() === '') {
       elements.push(<div key={idx} className="h-2" />);
       return;
     }
 
-    // Normal paragraph
     elements.push(<p key={idx} className="m-0">{renderInline(line)}</p>);
   });
 
@@ -324,8 +334,10 @@ export default function ChatBot({ isOpen, onClose }) {
     setMessages(next);
     setInput('');
 
-    // 1. Exact preset
-    if (PRESET_ANSWERS[content]) {
+    const isPersonal = PERSONAL_QUERY.test(content);
+
+    // 1. Exact preset — skip for personal queries so it hits DB
+    if (PRESET_ANSWERS[content] && !SKIP_PRESET.has(content)) {
       setMessages([
         ...next,
         {
@@ -338,47 +350,55 @@ export default function ChatBot({ isOpen, onClose }) {
       return;
     }
 
-    // 2. Quick keyword match
+    // 2. Quick keyword match — skip for personal queries
     const lower = content.toLowerCase().trim();
-    if (QUICK_KEYWORDS[lower]) {
+    if (!isPersonal && QUICK_KEYWORDS[lower]) {
       setMessages([...next, { role: 'assistant', content: QUICK_KEYWORDS[lower], fallback: false, redirects: [] }]);
       return;
     }
 
-    // 3. localStorage cache
+    // 3. localStorage cache — skip for personal queries
     const cacheKey = `chat_cache:${lower}`;
-    try {
-      const raw = localStorage.getItem(cacheKey);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Date.now() - parsed.ts < CACHE_TTL) {
-          setMessages([
-            ...next,
-            {
-              role: 'assistant',
-              content: parsed.reply,
-              fallback: !!parsed.fallback,
-              redirects: parsed.redirects || [],
-            },
-          ]);
-          return;
+    if (!isPersonal) {
+      try {
+        const raw = localStorage.getItem(cacheKey);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Date.now() - parsed.ts < CACHE_TTL) {
+            setMessages([
+              ...next,
+              {
+                role: 'assistant',
+                content: parsed.reply,
+                fallback: !!parsed.fallback,
+                redirects: parsed.redirects || [],
+              },
+            ]);
+            return;
+          }
+          localStorage.removeItem(cacheKey);
         }
-        localStorage.removeItem(cacheKey);
-      }
-    } catch { /* ignore */ }
+      } catch { /* ignore */ }
+    }
 
-    // 4. Call backend
+    // 4. Call backend with auth token
     setLoading(true);
     setSlow(false);
     const slowTimer = setTimeout(() => setSlow(true), 4000);
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
+    let authToken = null;
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      authToken = session?.access_token || null;
+    } catch { /* ignore */ }
+
     try {
       const res = await fetch(`${API}/api/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: next }),
+        body: JSON.stringify({ messages: next, authToken }),
         signal: controller.signal,
       });
       const data = await res.json();
@@ -394,7 +414,7 @@ export default function ChatBot({ isOpen, onClose }) {
 
       setMessages([...next, assistantMsg]);
 
-      if (!data.fallback && data.reply) {
+      if (!data.fallback && data.reply && !isPersonal) {
         try {
           localStorage.setItem(
             cacheKey,

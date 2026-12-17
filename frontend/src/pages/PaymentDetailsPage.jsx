@@ -4,6 +4,7 @@ import TopNavbar from '../components/TopNavbar';
 import ProfileModal from '../components/ProfileModal';
 import { supabase } from '../supabaseClient';
 import API_BASE_URL from '../config/api';
+import FloatingChatButton from '../components/FloatingChatButton';
 import {
   calculateAmountDue,
   formatTimeRemaining,
@@ -179,6 +180,7 @@ export default function PaymentDetailsPage() {
       <main className="mx-auto max-w-[1280px] px-5 pb-24 pt-10 sm:px-[60px]">
         {content}
       </main>
+      <FloatingChatButton />
       <ProfileModal isOpen={isProfileOpen} onClose={() => setIsProfileOpen(false)} />
     </div>
   );

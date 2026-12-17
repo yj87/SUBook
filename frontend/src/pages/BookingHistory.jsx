@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
 import TopNavbar from '../components/TopNavbar';
 import ProfileModal from '../components/ProfileModal';
+import FloatingChatButton from '../components/FloatingChatButton';
 
 const DATE_FMT = new Intl.DateTimeFormat('en-MY', {
   day: 'numeric', month: 'short', year: 'numeric',
@@ -396,7 +397,7 @@ export default function BookingHistory() {
           )}
         </div>
       </main>
-
+      <FloatingChatButton />
       <ProfileModal isOpen={isProfileOpen} onClose={() => setIsProfileOpen(false)} />
     </div>
   );

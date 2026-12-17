@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
 import TopNavbar from '../components/TopNavbar';
 import ProfileModal from '../components/ProfileModal';
+import FloatingChatButton from '../components/FloatingChatButton';
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
@@ -586,7 +587,7 @@ const ocrWarnings = (() => {
           </div>
         </div>
       </div>
-      
+      <FloatingChatButton />
       <ProfileModal isOpen={isProfileOpen} onClose={() => setIsProfileOpen(false)} />
 
       {/* --- PREVIEW FILE MODAL --- */}

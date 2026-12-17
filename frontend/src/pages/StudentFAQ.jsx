@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import TopNavbar from '../components/TopNavbar';
 import ProfileModal from '../components/ProfileModal';
+import FloatingChatButton from '../components/FloatingChatButton';
 
 const studentFaqs = [
   {
@@ -95,9 +96,7 @@ export default function StudentFAQ() {
         </div>
       </main>
 
-      <button className="fixed bottom-6 right-6 md:bottom-8 md:right-8 bg-[#7A1F3D] w-14 h-14 md:w-16 md:h-16 rounded-full flex items-center justify-center shadow-lg hover:bg-[#5c162d] transition-colors z-50">
-        <span className="text-white text-base md:text-lg font-bold">AI</span>
-      </button>
+      <FloatingChatButton />
 
       <ProfileModal isOpen={isProfileOpen} onClose={() => setIsProfileOpen(false)} />
     </div>

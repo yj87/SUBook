@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import TopNavbar from '../components/TopNavbar';
 import ProfileModal from '../components/ProfileModal';
 import { supabase } from '../supabaseClient';
+import FloatingChatButton from '../components/FloatingChatButton';
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
@@ -536,15 +537,7 @@ export default function BookingRequestPlaceholder() {
           </aside>
         </form>
       </main>
-
-      <button
-        type="button"
-        className="fixed bottom-6 right-6 flex h-14 w-14 items-center justify-center rounded-full bg-[#7A1F3D] text-white shadow-lg"
-        aria-label="AI assistant"
-      >
-        AI
-      </button>
-
+      <FloatingChatButton />
       <ProfileModal isOpen={isProfileOpen} onClose={() => setIsProfileOpen(false)} />
     </div>
   );
