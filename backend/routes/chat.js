@@ -5,15 +5,15 @@ import { createClient } from '@supabase/supabase-js';
 const router = express.Router();
 console.log('[chat] chatRouter module loaded');
 
-// ── Gemini client with built-in retry ─────────────────────────────
+// ── Gemini client with faster retry ──────────────────────────────
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_CHAT_API_KEY,
   httpOptions: {
     retryOptions: {
-      attempts: 3,
-      initialDelay: 1.0,
-      maxDelay: 8.0,
-      httpStatusCodes: [408, 429, 500, 502, 503, 504],
+      attempts: 2,
+      initialDelay: 0.5,
+      maxDelay: 2.0,
+      httpStatusCodes: [503, 429],
     },
   },
 });
@@ -155,7 +155,7 @@ router.post('/api/chat', async (req, res) => {
         result = await ai.models.generateContent({
           model: modelName,
           contents,
-          config: { temperature: 0.4, maxOutputTokens: 600 },
+          config: { temperature: 0.1, maxOutputTokens: 400 },
         });
         break;
       } catch (err) {
@@ -181,8 +181,11 @@ router.post('/api/chat', async (req, res) => {
     return res.json({ reply, fallback: false });
   } catch (err) {
     console.error('[chat] Gemini error:', err);
+    const isOverload = err.status === 503 || /high demand|overloaded/i.test(err.message || '');
     return res.status(500).json({
-      error: 'Chat service failed',
+      error: isOverload
+        ? 'The AI assistant is temporarily busy. Please try again in a few seconds.'
+        : 'Chat service failed',
       details: err.message,
     });
   }
