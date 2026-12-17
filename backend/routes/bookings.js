@@ -772,6 +772,12 @@ router.post(
         });
       }
 
+      scheduleExpiryForBooking({
+        booking_id: bookingId,
+        status: 'approved_awaiting_payment',
+        payment_deadline: data?.payment_deadline,
+      });
+
       // Audit log stays on service role — user_id comes from req.user
       const { error: logError } = await supabase
         .from('audit_logs')
@@ -1086,5 +1092,88 @@ router.get('/last-reminder', requireMPPAdmin, async (req, res) => {
     return res.status(500).json({ success: false, error: 'Internal server error' });
   }
 });
+
+const EXPIRABLE_STATUS = 'approved_awaiting_payment';
+const scheduledTimers = new Map();   
+
+async function expireBookingIfDue(bookingId) {
+  try {
+    const { data: b, error } = await supabase
+      .from('bookings')
+      .select('booking_id, booking_ref, profile_id, status, payment_deadline')
+      .eq('booking_id', bookingId)
+      .maybeSingle();
+    if (error) throw error;
+    if (!b) return;
+
+    if (b.status !== EXPIRABLE_STATUS) return;                        // already paid/expired
+    if (!b.payment_deadline) return;
+    if (new Date(b.payment_deadline).getTime() > Date.now()) return;  // not due yet
+
+    const nowIso = new Date().toISOString();
+
+    const { error: updErr } = await supabase
+      .from('bookings')
+      .update({ status: 'expired', updated_at: nowIso })
+      .eq('booking_id', bookingId)
+      .eq('status', EXPIRABLE_STATUS);  
+    if (updErr) throw updErr;
+
+    await supabase.from('notifications').insert({
+      profile_id: b.profile_id,
+      booking_id: b.booking_id,
+      title: 'Booking Expired',
+      message: `Your booking ${b.booking_ref || ''} has expired because payment was not completed before the deadline.`,
+    });
+
+    await supabase.from('audit_logs').insert({
+      user_id: null,
+      action: 'AUTO_EXPIRE_BOOKING',
+      details: {
+        bookingId: b.booking_id,
+        payment_deadline: b.payment_deadline,
+        expired_at: nowIso,
+      },
+    });
+
+    console.log(`[auto-expire] booking ${b.booking_ref || b.booking_id} expired`);
+  } catch (e) {
+    console.error(`[auto-expire] failed for ${bookingId}:`, e);
+  } finally {
+    scheduledTimers.delete(bookingId);
+  }
+}
+
+export function scheduleExpiryForBooking(booking) {
+  if (!booking?.booking_id || !booking?.payment_deadline) return;
+  if (booking.status !== EXPIRABLE_STATUS) return;
+  if (scheduledTimers.has(booking.booking_id)) return;
+
+  const delay = new Date(booking.payment_deadline).getTime() - Date.now();
+  if (delay <= 0) {
+    expireBookingIfDue(booking.booking_id);   // already due — expire now
+    return;
+  }
+
+  const timer = setTimeout(() => expireBookingIfDue(booking.booking_id), delay);
+  timer.unref?.();
+  scheduledTimers.set(booking.booking_id, timer);
+}
+
+export async function resumeExpirySchedules() {
+  try {
+    const { data, error } = await supabase
+      .from('bookings')
+      .select('booking_id, status, payment_deadline')
+      .eq('status', EXPIRABLE_STATUS)
+      .not('payment_deadline', 'is', null);
+    if (error) throw error;
+
+    (data || []).forEach(scheduleExpiryForBooking);
+    console.log(`[auto-expire] scheduled ${data?.length || 0} timer(s) on boot`);
+  } catch (e) {
+    console.error('[auto-expire] resume failed:', e);
+  }
+}
 
 export default router;
