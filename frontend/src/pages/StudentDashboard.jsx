@@ -5,11 +5,18 @@ import ProfileModal from '../components/ProfileModal';
 import TopNavbar from '../components/TopNavbar';
 import ChatBot from '../components/ChatBot';
 
+const API = 'https://subook.onrender.com';
+
 export default function StudentDashboard() {
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
+
+  // Warm up Render backend (free tier sleeps after 15 min)
+  useEffect(() => {
+    fetch(`${API}/`).catch(() => {});
+  }, []);
 
   useEffect(() => {
     const fetchEvents = async () => {
@@ -52,7 +59,7 @@ export default function StudentDashboard() {
 
       <main className="max-w-7xl mx-auto w-full px-8 py-8 flex-grow">
         <h3 className="text-[#1F1A1C] text-xl font-bold mb-6">Upcoming & ongoing events</h3>
-        
+
         {loading ? (
           <p className="text-[#6B6468]">Loading events...</p>
         ) : events.length === 0 ? (
@@ -60,7 +67,7 @@ export default function StudentDashboard() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {events.map((event) => (
-              <EventCard 
+              <EventCard
                 key={event.event_id}
                 title={event.event_name}
                 club={event.club_name}

@@ -15,12 +15,17 @@ export default function ChatBot({ isOpen, onClose }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [slow, setSlow] = useState(false);
   const messagesEndRef = useRef(null);
 
-  // Auto-scroll to bottom when new message arrives
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, loading]);
+  }, [messages, loading, slow]);
+
+  // Reset slow flag when chat opens/closes
+  useEffect(() => {
+    setSlow(false);
+  }, [isOpen]);
 
   const sendMessage = async (textToSend) => {
     const content = (textToSend ?? input).trim();
@@ -31,6 +36,10 @@ export default function ChatBot({ isOpen, onClose }) {
     setMessages(next);
     setInput('');
     setLoading(true);
+    setSlow(false);
+
+    // If request takes >5s, show "waking server" hint
+    const slowTimer = setTimeout(() => setSlow(true), 5000);
 
     try {
       const res = await fetch(`${API}/api/chat`, {
@@ -60,6 +69,8 @@ export default function ChatBot({ isOpen, onClose }) {
         },
       ]);
     } finally {
+      clearTimeout(slowTimer);
+      setSlow(false);
       setLoading(false);
     }
   };
@@ -68,7 +79,7 @@ export default function ChatBot({ isOpen, onClose }) {
 
   return (
     <>
-      {/* Backdrop (mobile / subtle desktop click-outside) */}
+      {/* Backdrop */}
       <div
         onClick={onClose}
         className="fixed inset-0 bg-black/20 backdrop-blur-[1px] z-30 transition-opacity"
@@ -76,7 +87,7 @@ export default function ChatBot({ isOpen, onClose }) {
 
       {/* Chat Popup */}
       <div className="fixed bottom-24 right-4 sm:right-8 w-[calc(100vw-2rem)] sm:w-[400px] h-[580px] max-h-[80vh] bg-white rounded-2xl shadow-2xl border border-[#E3DEE0] flex flex-col z-50 overflow-hidden animate-chat-in">
-        
+
         {/* Header */}
         <div className="bg-gradient-to-r from-[#7A1F3D] to-[#5c162d] px-5 py-4 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
@@ -99,11 +110,10 @@ export default function ChatBot({ isOpen, onClose }) {
           </button>
         </div>
 
-        {/* Messages Area */}
+        {/* Messages */}
         <div className="flex-1 overflow-y-auto p-4 bg-[#FAF8F9] space-y-3">
           {messages.length === 0 ? (
             <div className="flex flex-col items-center text-center mt-4 px-2">
-              {/* Bot Avatar */}
               <div className="w-16 h-16 rounded-2xl bg-[#F6E9EE] border border-[#E3DEE0] flex items-center justify-center mb-3 shadow-sm">
                 <span className="text-3xl">🤖</span>
               </div>
@@ -114,7 +124,6 @@ export default function ChatBot({ isOpen, onClose }) {
                 I can help you find venues, discover campus events, check booking rules, or answer FAQs.
               </p>
 
-              {/* Suggestion Chips */}
               <div className="w-full">
                 <p className="text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider mb-2 text-left">
                   Suggested questions
@@ -155,7 +164,6 @@ export default function ChatBot({ isOpen, onClose }) {
                   >
                     {m.content}
 
-                    {/* Fallback quick links */}
                     {m.fallback && (
                       <div className="mt-3 pt-2 border-t border-[#F2B705]/40 flex flex-wrap gap-2">
                         <a
@@ -176,7 +184,6 @@ export default function ChatBot({ isOpen, onClose }) {
                 </div>
               ))}
 
-              {/* Typing indicator */}
               {loading && (
                 <div className="flex justify-start items-center">
                   <div className="w-7 h-7 rounded-full bg-[#7A1F3D] text-white text-xs flex items-center justify-center mr-2 shrink-0">
@@ -187,6 +194,11 @@ export default function ChatBot({ isOpen, onClose }) {
                     <span className="w-1.5 h-1.5 bg-[#7A1F3D]/60 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
                     <span className="w-1.5 h-1.5 bg-[#7A1F3D]/60 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
                   </div>
+                  {slow && (
+                    <span className="ml-2 text-[11px] text-[#6B6468] italic">
+                      Server waking up…
+                    </span>
+                  )}
                 </div>
               )}
             </>
@@ -194,7 +206,7 @@ export default function ChatBot({ isOpen, onClose }) {
           <div ref={messagesEndRef} />
         </div>
 
-        {/* Input Footer */}
+        {/* Footer */}
         <div className="p-3 bg-white border-t border-[#E3DEE0] shrink-0">
           <div className="flex items-center gap-2 bg-[#F6F4F5] border border-[#E3DEE0] rounded-full px-4 py-1.5 focus-within:border-[#7A1F3D] focus-within:bg-white transition-colors">
             <input
