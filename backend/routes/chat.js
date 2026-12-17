@@ -11,10 +11,10 @@ const ai = new GoogleGenAI({
 });
 
 const MODEL_CANDIDATES = [
-  'gemini-3.5-flash-lite',   // Google's recommended free model (separate quota from 3.8)
-  'gemini-3.1-flash-lite',   // backup free model
-  'gemini-3.6-flash',        // backup
-  'gemini-3.8-flash',        // resets daily; works again after quota reset
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+  'gemini-3.6-flash',
+  'gemini-3.8-flash',   // add back after quota resets (~17h from now)
 ];
 const MODEL_TIMEOUT_MS = 8000;
 
