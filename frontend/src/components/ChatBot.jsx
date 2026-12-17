@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 
 const API = 'https://subook.onrender.com';
+const REQUEST_TIMEOUT_MS = 10000; // 10 seconds max
 
 const PRESET_ANSWERS = {
   'Venue Recommendations': `Here are the available venues:\n\n• Seminar Hall (up to 100 pax, exclusive — approval letter needed)\n• Dance Studio (up to 30 pax, exclusive — approval letter needed)\n• Union Parliament Committee (capacity 6, shared)\n• Common Meeting Room (capacity 13, exclusive)\n• Small Meeting Room (capacity 13, exclusive)\n\nGo to /venues to see details and book.`,
@@ -11,16 +12,107 @@ const PRESET_ANSWERS = {
   'Report a Lost Item': `To report a lost item, click "Report Lost Item" in the sidebar. It opens the official Google Form.`,
 };
 
-const SUGGESTIONS = Object.keys(PRESET_ANSWERS);
+// Fix 1: instant answers for common short words / phrases
+const QUICK_KEYWORDS = {
+  refund: 'Refunds are processed for confirmed bookings after the event, subject to venue condition. Deposits are refundable. Check your booking details page → "Contact for Refund".',
+  deposit: 'A refundable deposit is required with every booking. It is returned after the event if the venue is in good condition.',
+  pay: 'After MPP approves your booking, you have 24 hours to complete payment. Go to your booking details page and click "Proceed to Payment".',
+  payment: 'After MPP approves your booking, you have 24 hours to complete payment. Go to your booking details page and click "Proceed to Payment".',
+  fee: PRESET_ANSWERS['Ask About Booking Fees'],
+  fees: PRESET_ANSWERS['Ask About Booking Fees'],
+  price: 'Booking fees depend on venue and duration. Hourly bookings use the standard rate; daily bookings use the whole-day rate (8:00 AM – 12:00 AM).',
+  cost: 'Booking fees depend on venue and duration. Hourly bookings use the standard rate; daily bookings use the whole-day rate (8:00 AM – 12:00 AM).',
+  discount: 'SUBook does not currently offer club discounts. Standard rates apply: hourly standard rate or whole-day rate (8:00 AM – 12:00 AM), plus a refundable deposit.',
+  'club discount': 'SUBook does not currently offer club discounts. Standard rates apply: hourly standard rate or whole-day rate (8:00 AM – 12:00 AM), plus a refundable deposit.',
+  'can have club discount?': 'SUBook does not currently offer club discounts. Standard rates apply: hourly standard rate or whole-day rate (8:00 AM – 12:00 AM), plus a refundable deposit.',
+  book: 'To book a venue: go to /venues, select a venue, pick date & time, upload approval letter (clubs only), and submit. Wait for MPP approval, then pay within 24 hours.',
+  booking: 'To book a venue: go to /venues, select a venue, pick date & time, upload approval letter (clubs only), and submit. Wait for MPP approval, then pay within 24 hours.',
+  venue: PRESET_ANSWERS['Venue Recommendations'],
+  venues: PRESET_ANSWERS['Venue Recommendations'],
+  event: PRESET_ANSWERS['Find Upcoming Events'],
+  events: PRESET_ANSWERS['Find Upcoming Events'],
+  status: PRESET_ANSWERS['Check Booking Status'],
+  approve: PRESET_ANSWERS['Check Booking Status'],
+  approval: PRESET_ANSWERS['Check Booking Status'],
+  mpp: PRESET_ANSWERS['Contact MPP'],
+  contact: PRESET_ANSWERS['Contact MPP'],
+  lost: PRESET_ANSWERS['Report a Lost Item'],
+};
 
-const CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours
+const SUGGESTIONS = Object.keys(PRESET_ANSWERS);
+const CACHE_TTL = 24 * 60 * 60 * 1000;
+
+const KEYWORD_MAP = {
+  venue: ['Venue Recommendations'],
+  hall: ['Venue Recommendations'],
+  room: ['Venue Recommendations'],
+  studio: ['Venue Recommendations'],
+  recommend: ['Venue Recommendations'],
+  event: ['Find Upcoming Events'],
+  activity: ['Find Upcoming Events'],
+  club: ['Find Upcoming Events'],
+  fee: ['Ask About Booking Fees'],
+  price: ['Ask About Booking Fees'],
+  cost: ['Ask About Booking Fees'],
+  discount: ['Ask About Booking Fees'],
+  pay: ['Ask About Booking Fees', 'Check Booking Status'],
+  payment: ['Ask About Booking Fees', 'Check Booking Status'],
+  refund: ['Ask About Booking Fees'],
+  deposit: ['Ask About Booking Fees'],
+  status: ['Check Booking Status'],
+  booking: ['Check Booking Status', 'Venue Recommendations'],
+  approve: ['Check Booking Status'],
+  approval: ['Check Booking Status'],
+  contact: ['Contact MPP'],
+  mpp: ['Contact MPP'],
+  help: ['Contact MPP'],
+  lost: ['Report a Lost Item'],
+  find: ['Report a Lost Item', 'Venue Recommendations'],
+};
+
+const DOMAIN_PHRASES = [
+  ...SUGGESTIONS,
+  'venue', 'venues', 'Seminar Hall', 'Dance Studio',
+  'Union Parliament Committee', 'Common Meeting Room', 'Small Meeting Room',
+  'booking', 'book', 'booking fees', 'booking status',
+  'approval letter', 'approval', 'MPP', 'refund', 'deposit',
+  'event', 'events', 'upcoming events', 'club', 'club discount', 'discount',
+  'feedback', 'lost item', 'contact',
+  'shared venue', 'exclusive venue', 'capacity',
+];
+
+const CORRECTIONS = [
+  [/\bwhen new\b/gi, 'venue'],
+  [/\bwhen you\b/gi, 'venue'],
+  [/\bvenu\b/gi, 'venue'],
+  [/\bvenyu\b/gi, 'venue'],
+  [/\bbooking fee\b/gi, 'booking fees'],
+  [/\bem p p\b/gi, 'MPP'],
+  [/\bempty\b/gi, 'MPP'],
+  [/\bsemi nar\b/gi, 'Seminar'],
+  [/\bdance studioo\b/gi, 'Dance Studio'],
+];
+
+function applyCorrections(text) {
+  let out = text;
+  CORRECTIONS.forEach(([regex, replacement]) => {
+    out = out.replace(regex, replacement);
+  });
+  return out;
+}
 
 export default function ChatBot({ isOpen, onClose }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [slow, setSlow] = useState(false);
+  const [isListening, setIsListening] = useState(false);
+  const [voiceSupported, setVoiceSupported] = useState(true);
   const messagesEndRef = useRef(null);
+  const recognitionRef = useRef(null);
+  const inputRef = useRef(null);
+  const baseTranscriptRef = useRef('');
+  const interimRef = useRef('');
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -28,25 +120,167 @@ export default function ChatBot({ isOpen, onClose }) {
 
   useEffect(() => {
     setSlow(false);
+    if (!isOpen && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setIsListening(false);
+    }
   }, [isOpen]);
+
+  useEffect(() => {
+    const SpeechRecognition =
+      window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      setVoiceSupported(false);
+      return;
+    }
+
+    const recognition = new SpeechRecognition();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = 'en-MY';
+    recognition.maxAlternatives = 3;
+
+    if (window.SpeechGrammarList) {
+      try {
+        const SpeechGrammarList = window.SpeechGrammarList;
+        const grammar =
+          '#JSGF V1.0; grammar subook; public <phrase> = ' +
+          DOMAIN_PHRASES.map((p) => p.toLowerCase()).join(' | ') +
+          ';';
+        const grammarList = new SpeechGrammarList();
+        grammarList.addFromString(grammar, 1);
+        recognition.grammars = grammarList;
+      } catch (e) { /* ignore */ }
+    }
+
+    recognition.onresult = (event) => {
+      let interim = '';
+      let final = '';
+
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const result = event.results[i];
+        let best = result[0].transcript;
+        let bestConfidence = result[0].confidence ?? 0;
+        for (let j = 1; j < result.length; j++) {
+          const alt = result[j];
+          if ((alt.confidence ?? 0) > bestConfidence) {
+            best = alt.transcript;
+            bestConfidence = alt.confidence ?? 0;
+          }
+        }
+        if (result.isFinal) final += best;
+        else interim += best;
+      }
+
+      if (final) {
+        const corrected = applyCorrections(final);
+        baseTranscriptRef.current = `${baseTranscriptRef.current}${corrected}`.trim() + ' ';
+      }
+      interimRef.current = applyCorrections(interim);
+
+      const combined = `${baseTranscriptRef.current}${interimRef.current}`.trimStart();
+      setInput(combined);
+    };
+
+    recognition.onerror = (event) => {
+      console.warn('[voice] error:', event.error);
+      setIsListening(false);
+      if (event.error === 'not-allowed') {
+        setInput('Microphone permission denied. Please allow mic access in your browser.');
+      }
+    };
+
+    recognition.onend = () => {
+      setIsListening(false);
+      if (interimRef.current) {
+        const corrected = applyCorrections(interimRef.current);
+        baseTranscriptRef.current = `${baseTranscriptRef.current}${corrected}`.trim() + ' ';
+        interimRef.current = '';
+      }
+      setInput(baseTranscriptRef.current.trim());
+    };
+
+    recognitionRef.current = recognition;
+
+    return () => {
+      recognition.stop();
+    };
+  }, []);
+
+  const toggleVoice = () => {
+    if (!voiceSupported || !recognitionRef.current) return;
+
+    if (isListening) {
+      recognitionRef.current.stop();
+      setIsListening(false);
+    } else {
+      baseTranscriptRef.current = input ? `${input.trim()} ` : '';
+      interimRef.current = '';
+      try {
+        recognitionRef.current.start();
+        setIsListening(true);
+        inputRef.current?.focus();
+      } catch (err) {
+        console.warn('[voice] start failed:', err);
+        setIsListening(false);
+      }
+    }
+  };
+
+  const getLiveSuggestions = () => {
+    const q = input.trim().toLowerCase();
+    if (!q) return SUGGESTIONS;
+
+    const direct = SUGGESTIONS.filter((s) => s.toLowerCase().includes(q));
+    if (direct.length > 0) return direct;
+
+    const matched = new Set();
+    Object.entries(KEYWORD_MAP).forEach(([kw, items]) => {
+      if (q.includes(kw)) items.forEach((it) => matched.add(it));
+    });
+    if (matched.size > 0) return Array.from(matched);
+
+    const tokens = q.split(/\s+/);
+    const partial = SUGGESTIONS.filter((s) =>
+      tokens.some((t) => t.length >= 2 && s.toLowerCase().includes(t))
+    );
+    return partial;
+  };
+
+  const liveSuggestions = getLiveSuggestions();
 
   const sendMessage = async (textToSend) => {
     const content = (textToSend ?? input).trim();
     if (!content || loading) return;
+
+    if (recognitionRef.current && isListening) {
+      recognitionRef.current.stop();
+      setIsListening(false);
+    }
+    baseTranscriptRef.current = '';
+    interimRef.current = '';
 
     const userMsg = { role: 'user', content };
     const next = [...messages, userMsg];
     setMessages(next);
     setInput('');
 
-    // 1. Hardcoded preset (instant)
+    // 1. Exact preset
     if (PRESET_ANSWERS[content]) {
       setMessages([...next, { role: 'assistant', content: PRESET_ANSWERS[content], fallback: false }]);
       return;
     }
 
-    // 2. localStorage cache (instant)
-    const cacheKey = `chat_cache:${content.toLowerCase()}`;
+    // 2. Quick keyword match (no AI call)
+    const lower = content.toLowerCase().trim();
+    if (QUICK_KEYWORDS[lower]) {
+      setMessages([...next, { role: 'assistant', content: QUICK_KEYWORDS[lower], fallback: false }]);
+      return;
+    }
+
+    // 3. localStorage cache
+    const cacheKey = `chat_cache:${lower}`;
     try {
       const raw = localStorage.getItem(cacheKey);
       if (raw) {
@@ -57,18 +291,22 @@ export default function ChatBot({ isOpen, onClose }) {
         }
         localStorage.removeItem(cacheKey);
       }
-    } catch { /* ignore storage errors */ }
+    } catch { /* ignore */ }
 
-    // 3. Call backend
+    // 4. Call backend with 10s timeout
     setLoading(true);
     setSlow(false);
-    const slowTimer = setTimeout(() => setSlow(true), 5000);
+    const slowTimer = setTimeout(() => setSlow(true), 4000);
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
     try {
       const res = await fetch(`${API}/api/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ messages: next }),
+        signal: controller.signal,
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Request failed');
@@ -83,23 +321,26 @@ export default function ChatBot({ isOpen, onClose }) {
         },
       ]);
 
-      // Save to localStorage if not a fallback
       if (!data.fallback && data.reply) {
         try {
           localStorage.setItem(cacheKey, JSON.stringify({ reply: data.reply, ts: Date.now() }));
-        } catch { /* ignore quota errors */ }
+        } catch { /* ignore */ }
       }
     } catch (err) {
+      const isTimeout = err.name === 'AbortError';
       setMessages([
         ...next,
         {
           role: 'assistant',
-          content: `Sorry, I couldn't reach the server. (${err.message})`,
+          content: isTimeout
+            ? 'The AI took too long to respond (over 10 seconds). The server may be waking up. Please try one of the suggested questions or ask again in a moment.'
+            : `Sorry, I couldn't reach the server. (${err.message})`,
           fallback: true,
         },
       ]);
     } finally {
       clearTimeout(slowTimer);
+      clearTimeout(timeoutId);
       setSlow(false);
       setLoading(false);
     }
@@ -115,6 +356,7 @@ export default function ChatBot({ isOpen, onClose }) {
       />
 
       <div className="fixed bottom-24 right-4 sm:right-8 w-[calc(100vw-2rem)] sm:w-[400px] h-[580px] max-h-[80vh] bg-white rounded-2xl shadow-2xl border border-[#E3DEE0] flex flex-col z-50 overflow-hidden animate-chat-in">
+        {/* Header */}
         <div className="bg-gradient-to-r from-[#7A1F3D] to-[#5c162d] px-5 py-4 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center text-lg">✨</div>
@@ -134,6 +376,7 @@ export default function ChatBot({ isOpen, onClose }) {
           </button>
         </div>
 
+        {/* Messages Area */}
         <div className="flex-1 overflow-y-auto p-4 bg-[#FAF8F9] space-y-3">
           {messages.length === 0 ? (
             <div className="flex flex-col items-center text-center mt-4 px-2">
@@ -145,9 +388,6 @@ export default function ChatBot({ isOpen, onClose }) {
                 I can help you find venues, discover campus events, check booking rules, or answer FAQs.
               </p>
               <div className="w-full">
-                <p className="text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider mb-2 text-left">
-                  Suggested questions
-                </p>
                 <div className="flex flex-wrap gap-2 justify-start">
                   {SUGGESTIONS.map((s) => (
                     <button
@@ -166,9 +406,7 @@ export default function ChatBot({ isOpen, onClose }) {
               {messages.map((m, i) => (
                 <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                   {m.role === 'assistant' && (
-                    <div className="w-7 h-7 rounded-full bg-[#7A1F3D] text-white text-xs flex items-center justify-center mr-2 shrink-0 mt-1">
-                      ✨
-                    </div>
+                    <div className="w-7 h-7 rounded-full bg-[#7A1F3D] text-white text-xs flex items-center justify-center mr-2 shrink-0 mt-1">✨</div>
                   )}
                   <div
                     className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap leading-relaxed ${
@@ -182,12 +420,8 @@ export default function ChatBot({ isOpen, onClose }) {
                     {m.content}
                     {m.fallback && (
                       <div className="mt-3 pt-2 border-t border-[#F2B705]/40 flex flex-wrap gap-2">
-                        <a href="/faq" className="text-xs font-semibold bg-[#7A1F3D] text-white px-3 py-1.5 rounded-lg hover:bg-[#651830] transition-colors">
-                          Open FAQ →
-                        </a>
-                        <a href="/venues" className="text-xs font-semibold bg-white border border-[#7A1F3D] text-[#7A1F3D] px-3 py-1.5 rounded-lg hover:bg-[#F6E9EE] transition-colors">
-                          Browse Venues
-                        </a>
+                        <a href="/faq" className="text-xs font-semibold bg-[#7A1F3D] text-white px-3 py-1.5 rounded-lg hover:bg-[#651830] transition-colors">Open FAQ →</a>
+                        <a href="/venues" className="text-xs font-semibold bg-white border border-[#7A1F3D] text-[#7A1F3D] px-3 py-1.5 rounded-lg hover:bg-[#F6E9EE] transition-colors">Browse Venues</a>
                       </div>
                     )}
                   </div>
@@ -210,15 +444,76 @@ export default function ChatBot({ isOpen, onClose }) {
           <div ref={messagesEndRef} />
         </div>
 
+        {/* Real-time Suggestion Bar above input */}
+        {liveSuggestions.length > 0 && (messages.length > 0 || input.trim().length > 0) && (
+          <div className="bg-white border-t border-[#E3DEE0] px-3 py-2 shrink-0">
+            <div className="flex gap-1.5 overflow-x-auto scrollbar-thin">
+              {liveSuggestions.map((s) => (
+                <button
+                  key={s}
+                  onClick={() => sendMessage(s)}
+                  disabled={loading}
+                  className="shrink-0 text-[11px] font-medium text-[#7A1F3D] bg-[#FAF8F9] border border-[#D8B4C2] hover:bg-[#F6E9EE] hover:border-[#7A1F3D] px-2.5 py-1 rounded-full transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Input Footer */}
         <div className="p-3 bg-white border-t border-[#E3DEE0] shrink-0">
           <div className="flex items-center gap-2 bg-[#F6F4F5] border border-[#E3DEE0] rounded-full px-4 py-1.5 focus-within:border-[#7A1F3D] focus-within:bg-white transition-colors">
             <input
+              ref={inputRef}
               value={input}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={(e) => {
+                setInput(e.target.value);
+                if (!isListening) {
+                  baseTranscriptRef.current = '';
+                  interimRef.current = '';
+                }
+              }}
               onKeyDown={(e) => e.key === 'Enter' && sendMessage()}
-              placeholder="Ask me a question..."
+              placeholder={isListening ? 'Listening…' : 'Ask me a question...'}
               className="flex-1 bg-transparent text-sm text-[#1F1A1C] outline-none py-1.5 placeholder:text-[#6B6468]"
             />
+
+            {/* Voice Input Button */}
+            <button
+              type="button"
+              onClick={toggleVoice}
+              disabled={!voiceSupported || loading}
+              aria-label={isListening ? 'Stop voice input' : 'Start voice input'}
+              title={
+                !voiceSupported
+                  ? 'Voice input not supported in this browser'
+                  : isListening
+                    ? 'Stop listening'
+                    : 'Speak your question'
+              }
+              className={`w-8 h-8 rounded-full flex items-center justify-center transition-all shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                isListening
+                  ? 'bg-[#A12632] text-white ring-4 ring-[#A12632]/30 animate-pulse'
+                  : 'bg-white border border-[#E3DEE0] text-[#7A1F3D] hover:bg-[#F6E9EE]'
+              }`}
+            >
+              {isListening ? (
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
+                  <rect x="6" y="6" width="12" height="12" rx="2" />
+                </svg>
+              ) : (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                  <line x1="12" y1="19" x2="12" y2="23" />
+                  <line x1="8" y1="23" x2="16" y2="23" />
+                </svg>
+              )}
+            </button>
+
+            {/* Send Button */}
             <button
               onClick={() => sendMessage()}
               disabled={loading || !input.trim()}
