@@ -1,20 +1,26 @@
 import { useState, useRef, useEffect } from 'react';
 
 const API = 'https://subook.onrender.com';
-const REQUEST_TIMEOUT_MS = 10000; // 10 seconds max
+const REQUEST_TIMEOUT_MS = 10000;
 
 const PRESET_ANSWERS = {
   'Venue Recommendations': `Here are the available venues:\n\n• Seminar Hall (up to 100 pax, exclusive — approval letter needed)\n• Dance Studio (up to 30 pax, exclusive — approval letter needed)\n• Union Parliament Committee (capacity 6, shared)\n• Common Meeting Room (capacity 13, exclusive)\n• Small Meeting Room (capacity 13, exclusive)\n\nGo to /venues to see details and book.`,
   'Find Upcoming Events': `Check the "Upcoming & ongoing events" section on your dashboard for the latest campus events. You can also click "Events" in the top navigation bar.`,
-  'Ask About Booking Fees': `Booking fees depend on venue and duration:\n• Hourly bookings use the standard rate\n• Daily bookings use the whole-day rate (8:00 AM – 12:00 AM)\n• A refundable deposit is required\n\nFull fee details appear on each venue's booking page.`,
-  'Check Booking Status': `To check your booking status, open your dashboard (Home → My Bookings).\n\nStatuses:\n• Pending Approval — waiting for MPP\n• Approved – Awaiting Payment — pay within 24 hours\n• Payment Submitted — MPP verifying\n• Confirmed — all done ✅`,
-  'Contact MPP': `You can reach MPP via:\n• FAQ page: /faq\n• "Submit Feedback" in the sidebar\n• "Report Lost Item" in the sidebar\n• MPP office via the UTM student portal`,
+  'Ask About Booking Fees': `Booking fees depend on venue and duration:\n• Hourly bookings use the standard rate (min 1 hr, max 16 hrs)\n• Daily bookings use the whole-day rate (8:00 AM – 12:00 AM, max 7 consecutive days)\n• A refundable deposit is required\n\nClub rates are lower than student rates. SUBook does not offer extra club discounts.`,
+  'Check Booking Status': `To check your booking status, open your dashboard → "Booking History".\n\nStatuses:\n• Pending Approval — waiting for MPP\n• Approved – Awaiting Payment — pay within 24 hours\n• Payment Submitted — MPP verifying\n• Confirmed — all done ✅\n• Rejected — view MPP reason in details`,
+  'Contact MPP': `You can reach MPP via:\n• Email: mpp@utm.my\n• Telegram: t.me/mpputm\n• Instagram / X / TikTok: @mpputm\n• Facebook / LinkedIn: Majlis Perwakilan Pelajar UTM\n\nResponse time: 2 working days. For urgent matters during office hours, use Telegram or Email.`,
   'Report a Lost Item': `To report a lost item, click "Report Lost Item" in the sidebar. It opens the official Google Form.`,
 };
 
-// Fix 1: instant answers for common short words / phrases
+const PRESET_REDIRECTS = {
+  'Venue Recommendations': [{ path: '/venues', label: 'Book Venue' }],
+  'Find Upcoming Events': [{ path: '/events', label: 'Browse Events' }],
+  'Check Booking Status': [{ path: '/faq', label: 'View FAQ' }],
+  'Contact MPP': [{ path: '/contact', label: 'Contact MPP' }],
+};
+
 const QUICK_KEYWORDS = {
-  refund: 'Refunds are processed for confirmed bookings after the event, subject to venue condition. Deposits are refundable. Check your booking details page → "Contact for Refund".',
+  refund: 'Refunds are processed for confirmed bookings after the event, subject to venue condition. Requests must be made 3–4 days before the booking date. Approved refunds are returned via HitPay within 5–10 business days. No refunds for no-shows or late cancellations. Check your booking details page → "Contact for Refund".',
   deposit: 'A refundable deposit is required with every booking. It is returned after the event if the venue is in good condition.',
   pay: 'After MPP approves your booking, you have 24 hours to complete payment. Go to your booking details page and click "Proceed to Payment".',
   payment: 'After MPP approves your booking, you have 24 hours to complete payment. Go to your booking details page and click "Proceed to Payment".',
@@ -22,10 +28,10 @@ const QUICK_KEYWORDS = {
   fees: PRESET_ANSWERS['Ask About Booking Fees'],
   price: 'Booking fees depend on venue and duration. Hourly bookings use the standard rate; daily bookings use the whole-day rate (8:00 AM – 12:00 AM).',
   cost: 'Booking fees depend on venue and duration. Hourly bookings use the standard rate; daily bookings use the whole-day rate (8:00 AM – 12:00 AM).',
-  discount: 'SUBook does not currently offer club discounts. Standard rates apply: hourly standard rate or whole-day rate (8:00 AM – 12:00 AM), plus a refundable deposit.',
-  'club discount': 'SUBook does not currently offer club discounts. Standard rates apply: hourly standard rate or whole-day rate (8:00 AM – 12:00 AM), plus a refundable deposit.',
-  'can have club discount?': 'SUBook does not currently offer club discounts. Standard rates apply: hourly standard rate or whole-day rate (8:00 AM – 12:00 AM), plus a refundable deposit.',
-  book: 'To book a venue: go to /venues, select a venue, pick date & time, upload approval letter (clubs only), and submit. Wait for MPP approval, then pay within 24 hours.',
+  discount: 'SUBook does not currently offer extra club discounts beyond the standard club rate. Standard rates apply: hourly standard rate or whole-day rate (8:00 AM – 12:00 AM), plus a refundable deposit.',
+  'club discount': 'SUBook does not currently offer extra club discounts beyond the standard club rate. Standard rates apply.',
+  'can have club discount?': 'SUBook does not currently offer extra club discounts beyond the standard club rate. Standard rates apply.',
+  book: 'To book a venue: go to /venues, select a venue, pick date & time, upload approval letter (clubs only), and submit. Wait for MPP approval, then pay within 24 hours. Bookings require at least 3 calendar days advance notice.',
   booking: 'To book a venue: go to /venues, select a venue, pick date & time, upload approval letter (clubs only), and submit. Wait for MPP approval, then pay within 24 hours.',
   venue: PRESET_ANSWERS['Venue Recommendations'],
   venues: PRESET_ANSWERS['Venue Recommendations'],
@@ -210,7 +216,6 @@ export default function ChatBot({ isOpen, onClose }) {
 
   const toggleVoice = () => {
     if (!voiceSupported || !recognitionRef.current) return;
-
     if (isListening) {
       recognitionRef.current.stop();
       setIsListening(false);
@@ -231,21 +236,17 @@ export default function ChatBot({ isOpen, onClose }) {
   const getLiveSuggestions = () => {
     const q = input.trim().toLowerCase();
     if (!q) return SUGGESTIONS;
-
     const direct = SUGGESTIONS.filter((s) => s.toLowerCase().includes(q));
     if (direct.length > 0) return direct;
-
     const matched = new Set();
     Object.entries(KEYWORD_MAP).forEach(([kw, items]) => {
       if (q.includes(kw)) items.forEach((it) => matched.add(it));
     });
     if (matched.size > 0) return Array.from(matched);
-
     const tokens = q.split(/\s+/);
-    const partial = SUGGESTIONS.filter((s) =>
+    return SUGGESTIONS.filter((s) =>
       tokens.some((t) => t.length >= 2 && s.toLowerCase().includes(t))
     );
-    return partial;
   };
 
   const liveSuggestions = getLiveSuggestions();
@@ -268,14 +269,22 @@ export default function ChatBot({ isOpen, onClose }) {
 
     // 1. Exact preset
     if (PRESET_ANSWERS[content]) {
-      setMessages([...next, { role: 'assistant', content: PRESET_ANSWERS[content], fallback: false }]);
+      setMessages([
+        ...next,
+        {
+          role: 'assistant',
+          content: PRESET_ANSWERS[content],
+          fallback: false,
+          redirects: PRESET_REDIRECTS[content] || [],
+        },
+      ]);
       return;
     }
 
-    // 2. Quick keyword match (no AI call)
+    // 2. Quick keyword match
     const lower = content.toLowerCase().trim();
     if (QUICK_KEYWORDS[lower]) {
-      setMessages([...next, { role: 'assistant', content: QUICK_KEYWORDS[lower], fallback: false }]);
+      setMessages([...next, { role: 'assistant', content: QUICK_KEYWORDS[lower], fallback: false, redirects: [] }]);
       return;
     }
 
@@ -286,18 +295,25 @@ export default function ChatBot({ isOpen, onClose }) {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Date.now() - parsed.ts < CACHE_TTL) {
-          setMessages([...next, { role: 'assistant', content: parsed.reply, fallback: false }]);
+          setMessages([
+            ...next,
+            {
+              role: 'assistant',
+              content: parsed.reply,
+              fallback: !!parsed.fallback,
+              redirects: parsed.redirects || [],
+            },
+          ]);
           return;
         }
         localStorage.removeItem(cacheKey);
       }
     } catch { /* ignore */ }
 
-    // 4. Call backend with 10s timeout
+    // 4. Call backend
     setLoading(true);
     setSlow(false);
     const slowTimer = setTimeout(() => setSlow(true), 4000);
-
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
@@ -311,19 +327,22 @@ export default function ChatBot({ isOpen, onClose }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Request failed');
 
-      setMessages([
-        ...next,
-        {
-          role: 'assistant',
-          content: data.reply,
-          fallback: !!data.fallback,
-          contact: data.contact || null,
-        },
-      ]);
+      const assistantMsg = {
+        role: 'assistant',
+        content: data.reply,
+        fallback: !!data.fallback,
+        redirects: data.redirects || [],
+        contact: data.contact || null,
+      };
+
+      setMessages([...next, assistantMsg]);
 
       if (!data.fallback && data.reply) {
         try {
-          localStorage.setItem(cacheKey, JSON.stringify({ reply: data.reply, ts: Date.now() }));
+          localStorage.setItem(
+            cacheKey,
+            JSON.stringify({ reply: data.reply, fallback: false, redirects: data.redirects || [], ts: Date.now() })
+          );
         } catch { /* ignore */ }
       }
     } catch (err) {
@@ -336,6 +355,7 @@ export default function ChatBot({ isOpen, onClose }) {
             ? 'The AI took too long to respond (over 10 seconds). The server may be waking up. Please try one of the suggested questions or ask again in a moment.'
             : `Sorry, I couldn't reach the server. (${err.message})`,
           fallback: true,
+          redirects: [{ path: '/faq', label: 'Open FAQ' }],
         },
       ]);
     } finally {
@@ -418,10 +438,27 @@ export default function ChatBot({ isOpen, onClose }) {
                     }`}
                   >
                     {m.content}
-                    {m.fallback && (
+
+                    {/* Redirect buttons */}
+                    {m.redirects && m.redirects.length > 0 && (
+                      <div className="mt-3 pt-2 border-t border-black/10 flex flex-wrap gap-2">
+                        {m.redirects.map((r, idx) => (
+                          <a
+                            key={idx}
+                            href={r.path}
+                            className="text-xs font-semibold bg-[#7A1F3D] text-white px-3 py-1.5 rounded-lg hover:bg-[#651830] transition-colors"
+                          >
+                            {r.label} →
+                          </a>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Fallback contact quick links */}
+                    {m.fallback && (!m.redirects || m.redirects.length === 0) && (
                       <div className="mt-3 pt-2 border-t border-[#F2B705]/40 flex flex-wrap gap-2">
                         <a href="/faq" className="text-xs font-semibold bg-[#7A1F3D] text-white px-3 py-1.5 rounded-lg hover:bg-[#651830] transition-colors">Open FAQ →</a>
-                        <a href="/venues" className="text-xs font-semibold bg-white border border-[#7A1F3D] text-[#7A1F3D] px-3 py-1.5 rounded-lg hover:bg-[#F6E9EE] transition-colors">Browse Venues</a>
+                        <a href="/contact" className="text-xs font-semibold bg-white border border-[#7A1F3D] text-[#7A1F3D] px-3 py-1.5 rounded-lg hover:bg-[#F6E9EE] transition-colors">Contact MPP</a>
                       </div>
                     )}
                   </div>
@@ -444,7 +481,7 @@ export default function ChatBot({ isOpen, onClose }) {
           <div ref={messagesEndRef} />
         </div>
 
-        {/* Real-time Suggestion Bar above input */}
+        {/* Real-time Suggestion Bar */}
         {liveSuggestions.length > 0 && (messages.length > 0 || input.trim().length > 0) && (
           <div className="bg-white border-t border-[#E3DEE0] px-3 py-2 shrink-0">
             <div className="flex gap-1.5 overflow-x-auto scrollbar-thin">
@@ -480,19 +517,13 @@ export default function ChatBot({ isOpen, onClose }) {
               className="flex-1 bg-transparent text-sm text-[#1F1A1C] outline-none py-1.5 placeholder:text-[#6B6468]"
             />
 
-            {/* Voice Input Button */}
+            {/* Voice Input */}
             <button
               type="button"
               onClick={toggleVoice}
               disabled={!voiceSupported || loading}
               aria-label={isListening ? 'Stop voice input' : 'Start voice input'}
-              title={
-                !voiceSupported
-                  ? 'Voice input not supported in this browser'
-                  : isListening
-                    ? 'Stop listening'
-                    : 'Speak your question'
-              }
+              title={!voiceSupported ? 'Voice input not supported in this browser' : isListening ? 'Stop listening' : 'Speak your question'}
               className={`w-8 h-8 rounded-full flex items-center justify-center transition-all shrink-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                 isListening
                   ? 'bg-[#A12632] text-white ring-4 ring-[#A12632]/30 animate-pulse'
@@ -500,9 +531,7 @@ export default function ChatBot({ isOpen, onClose }) {
               }`}
             >
               {isListening ? (
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-                  <rect x="6" y="6" width="12" height="12" rx="2" />
-                </svg>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
               ) : (
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
@@ -513,7 +542,7 @@ export default function ChatBot({ isOpen, onClose }) {
               )}
             </button>
 
-            {/* Send Button */}
+            {/* Send */}
             <button
               onClick={() => sendMessage()}
               disabled={loading || !input.trim()}
