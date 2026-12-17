@@ -4,12 +4,12 @@ const API = 'https://subook.onrender.com';
 const REQUEST_TIMEOUT_MS = 10000;
 
 const PRESET_ANSWERS = {
-  'Venue Recommendations': `Here are the available venues:\n\n• Seminar Hall (up to 100 pax, exclusive — approval letter needed)\n• Dance Studio (up to 30 pax, exclusive — approval letter needed)\n• Union Parliament Committee (capacity 6, shared)\n• Common Meeting Room (capacity 13, exclusive)\n• Small Meeting Room (capacity 13, exclusive)\n\nGo to /venues to see details and book.`,
+  'Venue Recommendations': `Here are the available venues:\n\n1. **Seminar Hall** (up to 100 pax, exclusive — club approval letter needed)\n2. **Dance Studio** (up to 30 pax, exclusive — club approval letter needed)\n3. **Union Parliament Committee** (capacity 6, shared — no approval letter needed)\n4. **Common Meeting Room** (capacity 13, exclusive — club approval letter needed)\n5. **Small Meeting Room** (capacity 13, exclusive — club approval letter needed)\n\nGo to /venues to see details and book.`,
   'Find Upcoming Events': `Check the "Upcoming & ongoing events" section on your dashboard for the latest campus events. You can also click "Events" in the top navigation bar.`,
-  'Ask About Booking Fees': `Booking fees depend on venue and duration:\n• Hourly bookings use the standard rate (min 1 hr, max 16 hrs)\n• Daily bookings use the whole-day rate (8:00 AM – 12:00 AM, max 7 consecutive days)\n• A refundable deposit is required\n\nClub rates are lower than student rates. SUBook does not offer extra club discounts.`,
-  'Check Booking Status': `To check your booking status, open your dashboard → "Booking History".\n\nStatuses:\n• Pending Approval — waiting for MPP\n• Approved – Awaiting Payment — pay within 24 hours\n• Payment Submitted — MPP verifying\n• Confirmed — all done ✅\n• Rejected — view MPP reason in details`,
-  'Contact MPP': `You can reach MPP via:\n• Email: mpp@utm.my\n• Telegram: t.me/mpputm\n• Instagram / X / TikTok: @mpputm\n• Facebook / LinkedIn: Majlis Perwakilan Pelajar UTM\n\nResponse time: 2 working days. For urgent matters during office hours, use Telegram or Email.`,
-  'Report a Lost Item': `To report a lost item, click "Report Lost Item" in the sidebar. It opens the official Google Form.`,
+  'Ask About Booking Fees': `Booking fees depend on venue and duration:\n\n1. **Hourly bookings** use the standard rate (min 1 hr, max 16 hrs)\n2. **Daily bookings** use the whole-day rate (8:00 AM – 12:00 AM, max 7 consecutive days)\n3. A **refundable deposit** is required\n\nClub rates are lower than student rates. SUBook does not offer extra club discounts.`,
+  'Check Booking Status': `To check your booking status, open your dashboard → **Booking History**.\n\nStatuses:\n\n1. **Pending Approval** — waiting for MPP\n2. **Approved – Awaiting Payment** — pay within 24 hours\n3. **Payment Submitted** — MPP verifying\n4. **Confirmed** — all done ✅\n5. **Rejected** — view MPP reason in details`,
+  'Contact MPP': `You can reach MPP via:\n\n1. **Email:** mpp@utm.my\n2. **Telegram:** t.me/mpputm\n3. **Instagram / X / TikTok:** @mpputm\n4. **Facebook / LinkedIn:** Majlis Perwakilan Pelajar UTM\n\nResponse time: 2 working days. For urgent matters during office hours, use Telegram or Email.`,
+  'Report a Lost Item': `To report a lost item, click **"Report Lost Item"** in the sidebar. It opens the official Google Form.`,
 };
 
 const PRESET_REDIRECTS = {
@@ -20,19 +20,19 @@ const PRESET_REDIRECTS = {
 };
 
 const QUICK_KEYWORDS = {
-  refund: 'Refunds are processed for confirmed bookings after the event, subject to venue condition. Requests must be made 3–4 days before the booking date. Approved refunds are returned via HitPay within 5–10 business days. No refunds for no-shows or late cancellations. Check your booking details page → "Contact for Refund".',
-  deposit: 'A refundable deposit is required with every booking. It is returned after the event if the venue is in good condition.',
-  pay: 'After MPP approves your booking, you have 24 hours to complete payment. Go to your booking details page and click "Proceed to Payment".',
-  payment: 'After MPP approves your booking, you have 24 hours to complete payment. Go to your booking details page and click "Proceed to Payment".',
+  refund: 'Refunds are processed for confirmed bookings after the event, subject to venue condition. Requests must be made **3–4 days** before the booking date. Approved refunds are returned via HitPay within **5–10 business days**. No refunds for no-shows or late cancellations.',
+  deposit: 'A **refundable deposit** is required with every booking. It is returned after the event if the venue is in good condition.',
+  pay: 'After MPP approves your booking, you have **24 hours** to complete payment. Go to your booking details page and click **"Proceed to Payment"**.',
+  payment: 'After MPP approves your booking, you have **24 hours** to complete payment. Go to your booking details page and click **"Proceed to Payment"**.',
   fee: PRESET_ANSWERS['Ask About Booking Fees'],
   fees: PRESET_ANSWERS['Ask About Booking Fees'],
-  price: 'Booking fees depend on venue and duration. Hourly bookings use the standard rate; daily bookings use the whole-day rate (8:00 AM – 12:00 AM).',
-  cost: 'Booking fees depend on venue and duration. Hourly bookings use the standard rate; daily bookings use the whole-day rate (8:00 AM – 12:00 AM).',
+  price: 'Booking fees depend on venue and duration. **Hourly bookings** use the standard rate; **daily bookings** use the whole-day rate (8:00 AM – 12:00 AM).',
+  cost: 'Booking fees depend on venue and duration. **Hourly bookings** use the standard rate; **daily bookings** use the whole-day rate (8:00 AM – 12:00 AM).',
   discount: 'SUBook does not currently offer extra club discounts beyond the standard club rate. Standard rates apply: hourly standard rate or whole-day rate (8:00 AM – 12:00 AM), plus a refundable deposit.',
   'club discount': 'SUBook does not currently offer extra club discounts beyond the standard club rate. Standard rates apply.',
   'can have club discount?': 'SUBook does not currently offer extra club discounts beyond the standard club rate. Standard rates apply.',
-  book: 'To book a venue: go to /venues, select a venue, pick date & time, upload approval letter (clubs only), and submit. Wait for MPP approval, then pay within 24 hours. Bookings require at least 3 calendar days advance notice.',
-  booking: 'To book a venue: go to /venues, select a venue, pick date & time, upload approval letter (clubs only), and submit. Wait for MPP approval, then pay within 24 hours.',
+  book: 'To book a venue:\n\n1. Go to **/venues**\n2. Select a venue, date & time\n3. Upload approval letter (clubs only)\n4. Submit and wait for MPP approval\n5. Pay within 24 hours after approval\n\nBookings require at least **3 calendar days** advance notice.',
+  booking: 'To book a venue:\n\n1. Go to **/venues**\n2. Select a venue, date & time\n3. Upload approval letter (clubs only)\n4. Submit and wait for MPP approval\n5. Pay within 24 hours after approval',
   venue: PRESET_ANSWERS['Venue Recommendations'],
   venues: PRESET_ANSWERS['Venue Recommendations'],
   event: PRESET_ANSWERS['Find Upcoming Events'],
@@ -105,6 +105,63 @@ function applyCorrections(text) {
     out = out.replace(regex, replacement);
   });
   return out;
+}
+
+// Lightweight Markdown-ish formatter (no dependency)
+function FormattedText({ text }) {
+  if (!text) return null;
+
+  const renderInline = (line) => {
+    const parts = line.split(/(\*\*[^*]+\*\*)/g);
+    return parts.map((part, i) => {
+      if (part.startsWith('**') && part.endsWith('**')) {
+        return <strong key={i} className="font-semibold">{part.slice(2, -2)}</strong>;
+      }
+      return <span key={i}>{part}</span>;
+    });
+  };
+
+  const lines = text.split('\n');
+  const elements = [];
+
+  lines.forEach((raw, idx) => {
+    const line = raw.trimEnd();
+
+    // Numbered list: "1. xxx"
+    const numMatch = line.match(/^\s*(\d+)\.\s+(.*)$/);
+    if (numMatch) {
+      elements.push(
+        <div key={idx} className="flex gap-2 pl-1">
+          <span className="font-semibold text-[#7A1F3D] shrink-0">{numMatch[1]}.</span>
+          <span>{renderInline(numMatch[2])}</span>
+        </div>
+      );
+      return;
+    }
+
+    // Bullet list: "* xxx", "- xxx", "• xxx"
+    const bulletMatch = line.match(/^\s*[-*•]\s+(.*)$/);
+    if (bulletMatch) {
+      elements.push(
+        <div key={idx} className="flex gap-2 pl-1">
+          <span className="text-[#7A1F3D] shrink-0">•</span>
+          <span>{renderInline(bulletMatch[1])}</span>
+        </div>
+      );
+      return;
+    }
+
+    // Empty line → spacer
+    if (line.trim() === '') {
+      elements.push(<div key={idx} className="h-2" />);
+      return;
+    }
+
+    // Normal paragraph
+    elements.push(<p key={idx} className="m-0">{renderInline(line)}</p>);
+  });
+
+  return <div className="space-y-1">{elements}</div>;
 }
 
 export default function ChatBot({ isOpen, onClose }) {
@@ -429,15 +486,19 @@ export default function ChatBot({ isOpen, onClose }) {
                     <div className="w-7 h-7 rounded-full bg-[#7A1F3D] text-white text-xs flex items-center justify-center mr-2 shrink-0 mt-1">✨</div>
                   )}
                   <div
-                    className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap leading-relaxed ${
+                    className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
                       m.role === 'user'
-                        ? 'bg-[#7A1F3D] text-white rounded-br-sm'
+                        ? 'bg-[#7A1F3D] text-white rounded-br-sm whitespace-pre-wrap'
                         : m.fallback
-                          ? 'bg-[#FFF8E6] text-[#7A5C00] border border-[#F2B705] rounded-bl-sm'
+                          ? 'bg-[#FFF8E6] text-[#7A5C00] border border-[#F2B705] rounded-bl-sm whitespace-pre-wrap'
                           : 'bg-white text-[#1F1A1C] border border-[#E3DEE0] rounded-bl-sm shadow-sm'
                     }`}
                   >
-                    {m.content}
+                    {m.role === 'assistant' && !m.fallback ? (
+                      <FormattedText text={m.content} />
+                    ) : (
+                      m.content
+                    )}
 
                     {/* Redirect buttons */}
                     {m.redirects && m.redirects.length > 0 && (
