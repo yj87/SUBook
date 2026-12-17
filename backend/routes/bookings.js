@@ -772,11 +772,13 @@ router.post(
         });
       }
 
-      scheduleExpiryForBooking({
-        booking_id: bookingId,
-        status: 'approved_awaiting_payment',
-        payment_deadline: data?.payment_deadline,
-      });
+      if (data?.payment_deadline) {
+        scheduleExpiryForBooking({
+          booking_id: bookingId,
+          status: 'approved_awaiting_payment',
+          payment_deadline: data.payment_deadline,
+        });
+      }
 
       // Audit log stays on service role — user_id comes from req.user
       const { error: logError } = await supabase
@@ -787,6 +789,7 @@ router.post(
           details: {
             bookingId,
             approved_at: new Date().toISOString(),
+            ...(data?.payment_free ? { payment_free: true } : {}),
           },
         });
 
