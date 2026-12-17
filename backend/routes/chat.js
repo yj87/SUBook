@@ -5,11 +5,23 @@ import { createClient } from '@supabase/supabase-js';
 const router = express.Router();
 console.log('[chat] chatRouter module loaded');
 
-// ── Gemini client (chatbot key — separate from teammate's OCR key) ──
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_CHAT_API_KEY });
-const MODEL = 'gemini-3.8-flash';
+// ── Gemini client with built-in retry ─────────────────────────────
+const ai = new GoogleGenAI({
+  apiKey: process.env.GEMINI_CHAT_API_KEY,
+  httpOptions: {
+    retryOptions: {
+      attempts: 3,
+      initialDelay: 1.0,
+      maxDelay: 8.0,
+      httpStatusCodes: [408, 429, 500, 502, 503, 504],
+    },
+  },
+});
 
-// ── Supabase client (strip /rest/v1/ internally so we don't touch shared env) ──
+// Try these models in order if one is overloaded
+const MODEL_CANDIDATES = ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-2.0-flash'];
+
+// ── Supabase client ───────────────────────────────────────────────
 const rawSupabaseUrl = process.env.SUPABASE_URL || '';
 const cleanSupabaseUrl = rawSupabaseUrl.replace(/\/rest\/v1\/?$/, '');
 
@@ -18,7 +30,6 @@ const supabase =
     ? createClient(cleanSupabaseUrl, process.env.SUPABASE_SERVICE_ROLE_KEY)
     : null;
 
-// Flip to true when you want live venue data appended to the prompt
 const USE_DYNAMIC_VENUES = true;
 
 // ── Approach A: Static SUBook Knowledge Base ─────────────────────
@@ -88,7 +99,7 @@ async function getLiveVenuesContext() {
   }
 }
 
-// ── I2: Fallback response with FAQ + contact ─────────────────────
+// ── I2: Fallback response ────────────────────────────────────────
 function buildFallbackResponse() {
   return {
     reply:
@@ -136,14 +147,24 @@ router.post('/api/chat', async (req, res) => {
       })),
     ];
 
-    const result = await ai.models.generateContent({
-      model: MODEL,
-      contents,
-      config: {
-        temperature: 0.4,
-        maxOutputTokens: 600,
-      },
-    });
+    // Try each model in order until one succeeds
+    let result;
+    let lastError;
+    for (const modelName of MODEL_CANDIDATES) {
+      try {
+        result = await ai.models.generateContent({
+          model: modelName,
+          contents,
+          config: { temperature: 0.4, maxOutputTokens: 600 },
+        });
+        break;
+      } catch (err) {
+        lastError = err;
+        console.warn(`[chat] model ${modelName} failed:`, err.message);
+        if (![429, 503].includes(err.status)) throw err;
+      }
+    }
+    if (!result) throw lastError;
 
     let reply = result.text?.trim() || '';
 
@@ -157,7 +178,6 @@ router.post('/api/chat', async (req, res) => {
     }
 
     reply = reply.replace('[FALLBACK]', '').trim();
-
     return res.json({ reply, fallback: false });
   } catch (err) {
     console.error('[chat] Gemini error:', err);
