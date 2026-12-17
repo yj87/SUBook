@@ -3,6 +3,7 @@ import { GoogleGenAI } from '@google/genai';
 import { createClient } from '@supabase/supabase-js';
 
 const router = express.Router();
+console.log('[chat] chatRouter module loaded');
 
 // ── Gemini client (chatbot key — separate from teammate's OCR key) ──
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_CHAT_API_KEY });
