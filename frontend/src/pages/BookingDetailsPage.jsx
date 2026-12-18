@@ -39,6 +39,7 @@ export default function BookingDetailsPage() {
   const navigate = useNavigate();
 
   const [booking, setBooking] = useState(null);
+  const [payment, setPayment] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [role, setRole] = useState('student');
@@ -72,7 +73,7 @@ export default function BookingDetailsPage() {
             start_time, end_time, booking_type, expected_attendees,
             approval_letter_url, submitted_at, status, quoted_rate,
             quoted_deposit, paid_at, approved_at, payment_exempt, rejection_reason, updated_at,
-            profiles!bookings_profile_id_fkey ( full_name, matric_no, role ),
+            profiles!bookings_profile_id_fkey ( full_name, matric_no, role, phone_no ),
             venues ( venue_id, venue_name, is_shared, capacity )
           `)
           .eq('booking_id', bookingId)
@@ -81,7 +82,28 @@ export default function BookingDetailsPage() {
         if (bError) throw bError;
         if (!row) throw new Error('Booking not found.');
 
-        if (!cancelled) setBooking(row);
+        // Fetch payment for the booking
+        const { data: paymentRow } = await supabase
+          .from('payments')
+          .select(`
+            payment_id,
+            amount,
+            payment_method,
+            payment_status,
+            transaction_reference,
+            payment_date,
+            created_at,
+            verified_at
+          `)
+          .eq('booking_id', bookingId)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        if (!cancelled) {
+          setBooking(row);
+          setPayment(paymentRow);
+        }
       } catch (err) {
         if (!cancelled) setError(err.message);
       } finally {
@@ -469,6 +491,7 @@ export default function BookingDetailsPage() {
 
             <div className="p-5 space-y-4 text-sm">
               <InfoLine label="Society" value={booking.profiles?.full_name || '—'} />
+              <InfoLine label="Phone" value={booking.profiles?.phone_no || '—'} />
               <InfoLine label="Event Name" value={booking.event_name || '—'} />
               <InfoLine
                 label="Event Date"
@@ -505,6 +528,72 @@ export default function BookingDetailsPage() {
           </section>
         </div>
 
+        {/* Transaction Details */}
+        {payment && (
+          <section className="mt-6 rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
+            <div className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.21)] px-5 py-3">
+              <h2 className="text-base font-semibold">Transaction Details</h2>
+            </div>
+
+            <div className="p-5 space-y-4 text-sm">
+              <InfoLine
+                label="Payment status"
+                value={
+                  <span
+                    className="inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold"
+                    style={{
+                      backgroundColor:
+                        payment.payment_status === 'verified'  ? '#D4F1DC'
+                        : payment.payment_status === 'refunded' ? '#E5E5E5'
+                        : payment.payment_status === 'failed'   ? '#FADADD'
+                        : payment.payment_status === 'submitted'? '#DCE8FF'
+                        : '#FFF3CD',
+                      color:
+                        payment.payment_status === 'verified'  ? '#17703A'
+                        : payment.payment_status === 'refunded' ? '#6B6468'
+                        : payment.payment_status === 'failed'   ? '#A12632'
+                        : payment.payment_status === 'submitted'? '#1F4FA3'
+                        : '#8A6D00',
+                    }}
+                  >
+                    {payment.payment_status
+                      ? payment.payment_status.charAt(0).toUpperCase() + payment.payment_status.slice(1)
+                      : '—'}
+                  </span>
+                }
+              />
+              <InfoLine label="Amount paid" value={`RM${Number(payment.amount || 0).toFixed(2)}`} />
+              <InfoLine label="Payment method" value={(payment.payment_method || '—').toUpperCase()} />
+              <InfoLine
+                label="Transaction ref"
+                value={<span className="font-mono text-xs">{payment.transaction_reference || '—'}</span>}
+              />
+              <InfoLine
+                label="Paid at"
+                value={
+                  payment.payment_date
+                    ? DATETIME_FORMATTER.format(new Date(payment.payment_date))
+                    : payment.created_at
+                      ? DATETIME_FORMATTER.format(new Date(payment.created_at))
+                      : '—'
+                }
+              />
+              {payment.verified_at && (
+                <InfoLine
+                  label="Verified at"
+                  value={DATETIME_FORMATTER.format(new Date(payment.verified_at))}
+                />
+              )}
+              {payment.payment_status === 'refunded' && (
+                <InfoLine
+                  label="Refunded at"
+                  value={DATETIME_FORMATTER.format(new Date(booking.updated_at))}
+                />
+              )}
+            </div>
+          </section>
+        )}
+
         {/* Action Buttons (ONLY 2 conditions) */}
         {(isAwaitingPay || needsRefund) && (
           <div className="mt-8 flex justify-end">
@@ -520,16 +609,32 @@ export default function BookingDetailsPage() {
             {needsRefund && (
               <button
                 onClick={() => {
-                  const phone = '60184651064'; 
-                  const message = encodeURIComponent(
-                    `Hello MPP, I would like to request a deposit refund for my venue booking.\n\n` +
-                    `Booking Reference: ${bookingRef}\n` +
-                    `Venue: ${venueName}\n` +
-                    `Event Date: ${dateStr}\n` +
+                  const subject = encodeURIComponent(
+                    `Deposit Refund Request — ${bookingRef}`
+                  );
+
+                  const paidAtStr = payment?.payment_date
+                    ? DATETIME_FORMATTER.format(new Date(payment.payment_date))
+                    : payment?.created_at
+                      ? DATETIME_FORMATTER.format(new Date(payment.created_at))
+                      : '—';
+
+                  const body = encodeURIComponent(
+                    `Dear MPP,\n\n` +
+                    `I would like to request a refund of my venue booking deposit. The event has concluded and the venue was left in good condition.\n\n` +
+                    `Booking Reference : ${bookingRef}\n` +
+                    `Venue             : ${venueName}\n` +
+                    `Event Date        : ${dateStr}\n` +
+                    `Transaction Ref   : ${payment?.transaction_reference || '—'}\n` +
                     `Refundable Deposit: RM${deposit.toFixed(2)}\n\n` +
+                    `Applicant:\n` +
+                    `${booking.profiles?.full_name || ''}\n` +
+                    `${booking.profiles?.matric_no || ''}\n` +
+                    `${booking.profiles?.phone_no || ''}\n\n` +
                     `Thank you.`
                   );
-                  window.open(`https://wa.me/${phone}?text=${message}`, '_blank', 'noopener,noreferrer');
+
+                  window.location.href = `mailto:subookerror404@gmail.com?subject=${subject}&body=${body}`;
                 }}
                 className="rounded-lg bg-[#7A1F3D] px-6 py-3 text-sm font-semibold text-white hover:bg-[#651830] cursor-pointer"
               >
