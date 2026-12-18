@@ -295,7 +295,7 @@ export default function M7TransactionHistory() {
                 <thead className="border-b border-[#E3DEE0] bg-[#FAF8F9] text-[10px] text-[#6B6468]">
                   <tr>
                     <th className="px-4 py-3">Transaction Ref</th>
-                    <th className="px-4 py-3">Date &amp; time</th>
+                    <th className="px-4 py-3">Paid At</th>
                     <th className="px-4 py-3">User</th>
                     <th className="px-4 py-3">Venue</th>
                     <th className="px-4 py-3">Booking date &amp; time</th>
