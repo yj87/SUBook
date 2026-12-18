@@ -1,4 +1,6 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, useNavigate } from 'react-router-dom';
+import { useEffect } from 'react';
+import { supabase } from './supabaseClient';
 import ProtectedRoute from './components/ProtectedRoute';
 import Login from './pages/LoginPage';
 import Onboarding from './pages/OnboardingPage';
@@ -10,12 +12,12 @@ import VenueCatalogue from './pages/VenueCatalogue';
 import VenueDetails from './pages/VenueDetails';
 import AvailabilityPlaceholder from './pages/AvailabilityPlaceholder';
 import BookingRequestPlaceholder from './pages/BookingRequestPlaceholder';
-import PrivacyPolicy from './pages/PrivacyPolicy'
-import TermsOfUse from './pages/TermsOfUse'
-import Contact from './pages/Contact'
-import AdminLoginPage from './pages/AdminLoginPage'
-import ClubRepLoginPage from './pages/ClubRepLoginPage'
-import StudentFAQPage from './pages/StudentFAQ'; 
+import PrivacyPolicy from './pages/PrivacyPolicy';
+import TermsOfUse from './pages/TermsOfUse';
+import Contact from './pages/Contact';
+import AdminLoginPage from './pages/AdminLoginPage';
+import ClubRepLoginPage from './pages/ClubRepLoginPage';
+import StudentFAQPage from './pages/StudentFAQ';
 import ClubFAQPage from './pages/ClubFAQ';
 import BookingConfirmationPage from './pages/BookingConfirmationPage';
 import ClubBookingApproval from './pages/ClubBookingApproval';
@@ -27,6 +29,40 @@ import BookingHistory from './pages/BookingHistory';
 import PaymentDetailsPage from './pages/PaymentDetailsPage';
 import PaymentHistoryPage from './pages/MPPTransactionHistory';
 import BookingDetailsPage from './pages/BookingDetailsPage';
+
+// Role-aware /faq redirect: students → /student-faq, club reps → /club-faq
+function FAQRedirect() {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) {
+        if (!cancelled) navigate('/login', { replace: true });
+        return;
+      }
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('role')
+        .eq('profile_id', user.id)
+        .maybeSingle();
+
+      if (cancelled) return;
+      const role = profile?.role;
+      if (role === 'club_representative') navigate('/club-faq', { replace: true });
+      else if (role === 'student') navigate('/student-faq', { replace: true });
+      else navigate('/login', { replace: true });
+    })();
+    return () => { cancelled = true; };
+  }, [navigate]);
+
+  return (
+    <div className="min-h-screen bg-[#F6F4F5] flex items-center justify-center">
+      <div className="w-10 h-10 border-4 border-[#7A1F3D] border-t-transparent rounded-full animate-spin" />
+    </div>
+  );
+}
 
 function App() {
   return (
@@ -45,19 +81,17 @@ function App() {
         {/* ONBOARDING (Any logged-in user) */}
         <Route element={<ProtectedRoute />}>
           <Route path="/onboarding" element={<Onboarding />} />
+          <Route path="/faq" element={<FAQRedirect />} />
         </Route>
-        
+
         {/* STUDENT AND CLUB REPRESENTATIVE VENUE BROWSING */}
         <Route element={<ProtectedRoute allowedRoles={['student', 'club_representative']} />}>
           <Route path="/venues" element={<VenueCatalogue />} />
           <Route path="/venues/:venueId" element={<VenueDetails />} />
           <Route path="/venues/:venueId/availability" element={<AvailabilityPlaceholder />} />
-          
+
           <Route path="/booking-request" element={<BookingRequestPlaceholder />} />
-          
-          {/* ADD THIS LINE */}
-          <Route path="/booking-request/approval" element={<ClubBookingApproval />} /> 
-          
+          <Route path="/booking-request/approval" element={<ClubBookingApproval />} />
           <Route path="/booking-request/success" element={<BookingConfirmationPage />} />
           <Route path="/notifications" element={<Notifications />} />
           <Route path="/booking-history" element={<BookingHistory />} />
@@ -80,12 +114,11 @@ function App() {
         {/* MPP ADMIN ROUTES ONLY */}
         <Route element={<ProtectedRoute allowedRoles={['mpp_admin']} />}>
           <Route path="/mpp-dashboard" element={<MPPDashboard />} />
-          <Route path="/mpp-dashboard/requests" element={<MPPPendingRequests />} /> 
+          <Route path="/mpp-dashboard/requests" element={<MPPPendingRequests />} />
           <Route path="/mpp-dashboard/calendar" element={<MPPCalendarPage />} />
           <Route path="/mpp-dashboard/bookings" element={<MPPAllBookingsPage />} />
           <Route path="/mpp-dashboard/transaction-history" element={<PaymentHistoryPage />} />
         </Route>
-
       </Routes>
     </BrowserRouter>
   );

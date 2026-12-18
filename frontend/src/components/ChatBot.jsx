@@ -1,10 +1,13 @@
 import { useState, useRef, useEffect } from 'react';
 import { supabase } from '../supabaseClient';
-import aiLogo from '../assets/subook-ai-logo.png';
 import aiHead from '../assets/robot-head.png';
 
 const API = 'https://subook.onrender.com';
 const REQUEST_TIMEOUT_MS = 10000;
+
+const HISTORY_KEY_PREFIX = 'subook_chat_history:';
+
+const PAYMENT_METHODS_ANSWER = `We support the following **4 payment methods** via HitPay:\n\n1. **DuitNow QR** — scan with any Malaysian banking app\n2. **Touch 'n Go (TNG) eWallet**\n3. **FPX Online Banking** (Maybank2u, CIMB Clicks, Public Bank, RHB, etc.)\n4. **Credit / Debit Card** (Visa, Mastercard)\n\nYou will be redirected to HitPay's secure checkout page after clicking **Proceed to Payment**.`;
 
 const PRESET_ANSWERS = {
   'Venue Recommendations': `Here are the 7 available venues:\n\n1. **Activity Hall** (capacity 20, shared — no approval letter needed)\n2. **Open Space** (capacity 20, shared — no approval letter needed)\n3. **Union Parliament Committee** (capacity 6, shared — no approval letter needed)\n4. **Common Meeting Room** (capacity 13, exclusive — club approval letter needed)\n5. **Dance Studio** (capacity 30, exclusive — club approval letter needed)\n6. **Seminar Hall** (capacity 100, exclusive — club approval letter needed)\n7. **Small Meeting Room** (capacity 13, exclusive — club approval letter needed)\n\nGo to /venues to see details and book.`,
@@ -22,11 +25,10 @@ const PRESET_REDIRECTS = {
   'Contact MPP': [{ path: '/contact', label: 'Contact MPP' }],
 };
 
-// Presets that must hit the backend (personal DB query) instead of returning the static string
 const SKIP_PRESET = new Set(['Check Booking Status']);
-
-// Regex that detects personal booking status queries (skip cache + quick keywords)
 const PERSONAL_QUERY = /booking status|my booking|check booking|recent booking|my recent|status of my/i;
+
+const FOLLOW_UP = '\n\nIs there anything else I can help you with?';
 
 const QUICK_KEYWORDS = {
   refund: 'Refunds are processed for confirmed bookings after the event, subject to venue condition. Requests must be made **3–4 days** before the booking date. Approved refunds are returned via HitPay within **5–10 business days**. No refunds for no-shows or late cancellations.',
@@ -50,7 +52,26 @@ const QUICK_KEYWORDS = {
   contact: PRESET_ANSWERS['Contact MPP'],
   lost: PRESET_ANSWERS['Report a Lost Item'],
 
-  // Individual venue names
+  'payment method': PAYMENT_METHODS_ANSWER,
+  'payment methods': PAYMENT_METHODS_ANSWER,
+  'what payment method': PAYMENT_METHODS_ANSWER,
+  'what payment methods': PAYMENT_METHODS_ANSWER,
+  'what payment method is supported': PAYMENT_METHODS_ANSWER,
+  'what payment methods are supported': PAYMENT_METHODS_ANSWER,
+  'what payment methods do you support': PAYMENT_METHODS_ANSWER,
+  'what payment do you support': PAYMENT_METHODS_ANSWER,
+  'supported payment methods': PAYMENT_METHODS_ANSWER,
+  'supported payment method': PAYMENT_METHODS_ANSWER,
+  'which payment methods': PAYMENT_METHODS_ANSWER,
+  'payment options': PAYMENT_METHODS_ANSWER,
+  'payment option': PAYMENT_METHODS_ANSWER,
+  'how to pay': 'Click **"Proceed to Payment"** on your booking details page → you\'ll be redirected to HitPay\'s secure checkout. Supported methods: **DuitNow QR, Touch \'n Go (TNG), FPX Online Banking, Credit/Debit Card**.',
+  duitnow: 'We accept **DuitNow QR** — scan the QR code on HitPay\'s checkout page using any Malaysian banking app.',
+  tng: 'We accept **Touch \'n Go (TNG) eWallet** via HitPay\'s secure checkout page.',
+  fpx: 'We accept **FPX Online Banking** (Maybank2u, CIMB Clicks, Public Bank, RHB, etc.) via HitPay.',
+  'credit card': 'We accept **Credit / Debit Card** (Visa, Mastercard) via HitPay\'s secure checkout page.',
+  'debit card': 'We accept **Credit / Debit Card** (Visa, Mastercard) via HitPay\'s secure checkout page.',
+
   'activity hall': '**Activity Hall** — capacity 20, shared venue (no approval letter needed). Book at /venues.',
   'open space': '**Open Space** — capacity 20, shared venue (no approval letter needed). Book at /venues.',
   'union parliament committee': '**Union Parliament Committee** — capacity 6, shared venue (no approval letter needed). Book at /venues.',
@@ -89,6 +110,16 @@ const KEYWORD_MAP = {
   help: ['Contact MPP'],
   lost: ['Report a Lost Item'],
   find: ['Report a Lost Item', 'Venue Recommendations'],
+
+  'payment method': ['Ask About Booking Fees'],
+  'payment methods': ['Ask About Booking Fees'],
+  'what payment': ['Ask About Booking Fees'],
+  'how to pay': ['Ask About Booking Fees'],
+  duitnow: ['Ask About Booking Fees'],
+  tng: ['Ask About Booking Fees'],
+  fpx: ['Ask About Booking Fees'],
+  'credit card': ['Ask About Booking Fees'],
+  'debit card': ['Ask About Booking Fees'],
 };
 
 const DOMAIN_PHRASES = [
@@ -101,6 +132,8 @@ const DOMAIN_PHRASES = [
   'event', 'events', 'upcoming events', 'club', 'club discount', 'discount',
   'feedback', 'lost item', 'contact',
   'shared venue', 'exclusive venue', 'capacity',
+  'duitnow', 'tng', 'touch n go', 'fpx', 'credit card', 'debit card',
+  'payment method', 'payment methods', 'how to pay',
 ];
 
 const CORRECTIONS = [
@@ -123,7 +156,6 @@ function applyCorrections(text) {
   return out;
 }
 
-// Lightweight Markdown-ish formatter (no dependency)
 function FormattedText({ text }) {
   if (!text) return null;
 
@@ -183,12 +215,71 @@ export default function ChatBot({ isOpen, onClose }) {
   const [slow, setSlow] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [voiceSupported, setVoiceSupported] = useState(true);
+  const [userId, setUserId] = useState(null);
+
   const messagesEndRef = useRef(null);
   const recognitionRef = useRef(null);
   const inputRef = useRef(null);
   const baseTranscriptRef = useRef('');
   const interimRef = useRef('');
 
+  // ── Auth: track user + load history + clear on logout ─────────
+  useEffect(() => {
+    let mounted = true;
+
+    (async () => {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!mounted) return;
+
+      if (user?.id) {
+        setUserId(user.id);
+        // Load saved history for this user
+        try {
+          const raw = localStorage.getItem(`${HISTORY_KEY_PREFIX}${user.id}`);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) setMessages(parsed);
+          }
+        } catch { /* ignore */ }
+      }
+    })();
+
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') {
+        // Clear all chat history keys on logout
+        try {
+          const keys = Object.keys(localStorage).filter((k) => k.startsWith(HISTORY_KEY_PREFIX));
+          keys.forEach((k) => localStorage.removeItem(k));
+        } catch { /* ignore */ }
+        setMessages([]);
+        setUserId(null);
+      } else if (event === 'SIGNED_IN' && session?.user?.id) {
+        setUserId(session.user.id);
+        try {
+          const raw = localStorage.getItem(`${HISTORY_KEY_PREFIX}${session.user.id}`);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) setMessages(parsed);
+          }
+        } catch { /* ignore */ }
+      }
+    });
+
+    return () => {
+      mounted = false;
+      sub?.subscription?.unsubscribe?.();
+    };
+  }, []);
+
+  // ── Persist messages whenever they change ─────────────────────
+  useEffect(() => {
+    if (!userId) return;
+    try {
+      localStorage.setItem(`${HISTORY_KEY_PREFIX}${userId}`, JSON.stringify(messages));
+    } catch { /* ignore */ }
+  }, [messages, userId]);
+
+  // Auto-scroll
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, loading, slow]);
@@ -201,6 +292,7 @@ export default function ChatBot({ isOpen, onClose }) {
     }
   }, [isOpen]);
 
+  // Voice setup
   useEffect(() => {
     const SpeechRecognition =
       window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -338,28 +430,42 @@ export default function ChatBot({ isOpen, onClose }) {
 
     const isPersonal = PERSONAL_QUERY.test(content);
 
-    // 1. Exact preset — skip for personal queries so it hits DB
-    if (PRESET_ANSWERS[content] && !SKIP_PRESET.has(content)) {
+    const addAssistant = (text, opts = {}) => {
+      const finalText = text + FOLLOW_UP;
       setMessages([
         ...next,
         {
           role: 'assistant',
-          content: PRESET_ANSWERS[content],
-          fallback: false,
-          redirects: PRESET_REDIRECTS[content] || [],
+          content: finalText,
+          fallback: !!opts.fallback,
+          redirects: opts.redirects || [],
         },
       ]);
+    };
+
+    // 1. Exact preset
+    if (PRESET_ANSWERS[content] && !SKIP_PRESET.has(content)) {
+      addAssistant(PRESET_ANSWERS[content], { redirects: PRESET_REDIRECTS[content] || [] });
       return;
     }
 
-    // 2. Quick keyword match — skip for personal queries
+    // 2. Quick keyword match
     const lower = content.toLowerCase().trim();
-    if (!isPersonal && QUICK_KEYWORDS[lower]) {
-      setMessages([...next, { role: 'assistant', content: QUICK_KEYWORDS[lower], fallback: false, redirects: [] }]);
-      return;
+    if (!isPersonal) {
+      const cleaned = lower.replace(/[?.!]+$/g, '').trim();
+
+      if (QUICK_KEYWORDS[cleaned]) {
+        addAssistant(QUICK_KEYWORDS[cleaned]);
+        return;
+      }
+
+      if (/payment/.test(cleaned) && /method|support|option|accept/.test(cleaned)) {
+        addAssistant(PAYMENT_METHODS_ANSWER);
+        return;
+      }
     }
 
-    // 3. localStorage cache — skip for personal queries
+    // 3. localStorage cache (24h)
     const cacheKey = `chat_cache:${lower}`;
     if (!isPersonal) {
       try {
@@ -367,15 +473,7 @@ export default function ChatBot({ isOpen, onClose }) {
         if (raw) {
           const parsed = JSON.parse(raw);
           if (Date.now() - parsed.ts < CACHE_TTL) {
-            setMessages([
-              ...next,
-              {
-                role: 'assistant',
-                content: parsed.reply,
-                fallback: !!parsed.fallback,
-                redirects: parsed.redirects || [],
-              },
-            ]);
+            addAssistant(parsed.reply, { fallback: parsed.fallback, redirects: parsed.redirects });
             return;
           }
           localStorage.removeItem(cacheKey);
@@ -383,7 +481,7 @@ export default function ChatBot({ isOpen, onClose }) {
       } catch { /* ignore */ }
     }
 
-    // 4. Call backend with auth token
+    // 4. Call backend
     setLoading(true);
     setSlow(false);
     const slowTimer = setTimeout(() => setSlow(true), 4000);
@@ -406,15 +504,10 @@ export default function ChatBot({ isOpen, onClose }) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Request failed');
 
-      const assistantMsg = {
-        role: 'assistant',
-        content: data.reply,
+      addAssistant(data.reply, {
         fallback: !!data.fallback,
         redirects: data.redirects || [],
-        contact: data.contact || null,
-      };
-
-      setMessages([...next, assistantMsg]);
+      });
 
       if (!data.fallback && data.reply && !isPersonal) {
         try {
@@ -426,17 +519,12 @@ export default function ChatBot({ isOpen, onClose }) {
       }
     } catch (err) {
       const isTimeout = err.name === 'AbortError';
-      setMessages([
-        ...next,
-        {
-          role: 'assistant',
-          content: isTimeout
-            ? 'The AI took too long to respond (over 10 seconds). The server may be waking up. Please try one of the suggested questions or ask again in a moment.'
-            : `Sorry, I couldn't reach the server. (${err.message})`,
-          fallback: true,
-          redirects: [{ path: '/faq', label: 'Open FAQ' }],
-        },
-      ]);
+      addAssistant(
+        isTimeout
+          ? 'The AI took too long to respond (over 10 seconds). The server may be waking up. Please try again in a moment.'
+          : `Sorry, I couldn't reach the server. (${err.message})`,
+        { fallback: true, redirects: [{ path: '/faq', label: 'Open FAQ' }] }
+      );
     } finally {
       clearTimeout(slowTimer);
       clearTimeout(timeoutId);
@@ -459,11 +547,11 @@ export default function ChatBot({ isOpen, onClose }) {
         <div className="bg-gradient-to-r from-[#7A1F3D] to-[#5c162d] px-5 py-4 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-full bg-white flex items-center justify-center overflow-hidden ring-2 ring-[#F2B705]/70">
-                <img
-                    src={aiHead}
-                    alt="SUBook AI"
-                    className="w-full h-full object-contain"
-                />
+              <img
+                src={aiHead}
+                alt="SUBook AI"
+                className="w-full h-full object-contain"
+              />
             </div>
             <div>
               <h3 className="text-white font-bold text-sm leading-tight">SUBook AI Assistant</h3>
@@ -485,13 +573,13 @@ export default function ChatBot({ isOpen, onClose }) {
         <div className="flex-1 overflow-y-auto p-4 bg-[#FAF8F9] space-y-3">
           {messages.length === 0 ? (
             <div className="flex flex-col items-center text-center mt-4 px-2">
-            <div className="w-16 h-16 rounded-2xl bg-[#F6E9EE] border border-[#E3DEE0] flex items-center justify-center mb-3 shadow-sm overflow-hidden">
-            <img
-                src={aiHead}
-                alt="SUBook AI"
-                className="w-full h-full object-contain p-1"
-            />
-            </div>
+              <div className="w-16 h-16 rounded-2xl bg-[#F6E9EE] border border-[#E3DEE0] flex items-center justify-center mb-3 shadow-sm overflow-hidden">
+                <img
+                  src={aiHead}
+                  alt="SUBook AI"
+                  className="w-full h-full object-contain p-1"
+                />
+              </div>
               <p className="text-sm font-semibold text-[#1F1A1C] mb-1">Hi! How can I help you today?</p>
               <p className="text-xs text-[#6B6468] mb-5 max-w-[260px]">
                 I can help you find venues, discover campus events, check booking rules, or answer FAQs.
@@ -532,7 +620,6 @@ export default function ChatBot({ isOpen, onClose }) {
                       m.content
                     )}
 
-                    {/* Redirect buttons */}
                     {m.redirects && m.redirects.length > 0 && (
                       <div className="mt-3 pt-2 border-t border-black/10 flex flex-wrap gap-2">
                         {m.redirects.map((r, idx) => (
@@ -547,7 +634,6 @@ export default function ChatBot({ isOpen, onClose }) {
                       </div>
                     )}
 
-                    {/* Fallback contact quick links */}
                     {m.fallback && (!m.redirects || m.redirects.length === 0) && (
                       <div className="mt-3 pt-2 border-t border-[#F2B705]/40 flex flex-wrap gap-2">
                         <a href="/faq" className="text-xs font-semibold bg-[#7A1F3D] text-white px-3 py-1.5 rounded-lg hover:bg-[#651830] transition-colors">Open FAQ →</a>
@@ -610,7 +696,6 @@ export default function ChatBot({ isOpen, onClose }) {
               className="flex-1 bg-transparent text-sm text-[#1F1A1C] outline-none py-1.5 placeholder:text-[#6B6468]"
             />
 
-            {/* Voice Input */}
             <button
               type="button"
               onClick={toggleVoice}
@@ -635,7 +720,6 @@ export default function ChatBot({ isOpen, onClose }) {
               )}
             </button>
 
-            {/* Send */}
             <button
               onClick={() => sendMessage()}
               disabled={loading || !input.trim()}
