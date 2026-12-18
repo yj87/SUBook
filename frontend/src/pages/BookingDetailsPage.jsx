@@ -29,6 +29,7 @@ const STATUS_BADGE = {
   confirmed:                 { label: 'Confirmed',                   bg: '#D4F1DC', text: '#17703A' },
   rejected:                  { label: 'Rejected',                    bg: '#FADADD', text: '#A12632' },
   expired:                   { label: 'Expired',                     bg: '#E5E5E5', text: '#6B6468' },
+  refunded:                  { label: 'Refunded',                    bg: '#E5E5E5', text: '#6B6468' },
 };
 
 export default function BookingDetailsPage() {
@@ -161,9 +162,9 @@ export default function BookingDetailsPage() {
 
   const eventEnd = booking.end_time ? new Date(booking.end_time) : null;
   const isPastBooking = eventEnd ? eventEnd.getTime() < Date.now() : false;
-  const needsRefund = isConfirmed && isPastBooking;
+  const needsRefund = isConfirmed && isPastBooking && !booking.payment_exempt;
 
-  const badge = STATUS_BADGE[status] || STATUS_BADGE.cancelled;
+  const badge = STATUS_BADGE[status] || { label: status || 'Unknown', bg: '#E5E5E5', text: '#6B6468' };
 
   const fileName = booking.approval_letter_url
     ? booking.approval_letter_url.split('/').pop().split('?')[0]
@@ -179,6 +180,7 @@ export default function BookingDetailsPage() {
     const paidAt = fmtStepDate(booking.paid_at);
     const approvedAt = fmtStepDate(booking.approved_at);
     const rejectedAt = fmtStepDate(booking.updated_at);
+    const refundedAt = fmtStepDate(booking.updated_at);
 
     const step3Label =
       isRejected ? 'Rejected'
@@ -191,12 +193,23 @@ export default function BookingDetailsPage() {
       : isConfirmed   ? 'Paid'
       : 'Awaiting Payment';
 
+    const showRefundStep = isConfirmed && isPastBooking || status === 'refunded';
+
+    const step6Label =
+      status === 'refunded' ? 'Deposit Refunded'
+      : 'Deposit Refund';
+
+    const step6State =
+      status === 'refunded' ? 'done'
+      : 'current';   
+
     const base = [
       { num: 1, label: 'Submitted',        date: '', state: 'future' },
       { num: 2, label: 'Pending Approval', date: '', state: 'future' },
       { num: 3, label: step3Label,         date: '', state: 'future' },
       { num: 4, label: step4Label,         date: '', state: 'future' },
       { num: 5, label: 'Completed',        date: '', state: 'future' },
+      ...(showRefundStep ? [{ num: 6, label: step6Label, date: '', state: 'future' }] : []),
     ];
 
     const set = (idx, state, date) => {
@@ -235,6 +248,20 @@ export default function BookingDetailsPage() {
         set(2, 'done', approvedAt || submittedAt);
         set(3, 'done', paidAt || approvedAt || submittedAt);
         set(4, 'done', paidAt || approvedAt || submittedAt);
+         if (showRefundStep) {
+          set(5, step6State);   // 'current' for confirmed+past
+        }
+        break;
+
+      case 'refunded':
+        set(0, 'done', submittedAt);
+        set(1, 'done', submittedAt);
+        set(2, 'done', approvedAt || submittedAt);
+        set(3, 'done', paidAt || approvedAt || submittedAt);
+        set(4, 'done', paidAt || approvedAt || submittedAt);
+        if (showRefundStep) {
+          set(5, step6State, refundedAt || submittedAt);   // 'done' + refund time
+        }
         break;
 
       case 'rejected':
@@ -492,7 +519,18 @@ export default function BookingDetailsPage() {
 
             {needsRefund && (
               <button
-                onClick={() => navigate(`/booking/${booking.booking_id}/refund`)}
+                onClick={() => {
+                  const phone = '60184651064'; 
+                  const message = encodeURIComponent(
+                    `Hello MPP, I would like to request a deposit refund for my venue booking.\n\n` +
+                    `Booking Reference: ${bookingRef}\n` +
+                    `Venue: ${venueName}\n` +
+                    `Event Date: ${dateStr}\n` +
+                    `Refundable Deposit: RM${deposit.toFixed(2)}\n\n` +
+                    `Thank you.`
+                  );
+                  window.open(`https://wa.me/${phone}?text=${message}`, '_blank', 'noopener,noreferrer');
+                }}
                 className="rounded-lg bg-[#7A1F3D] px-6 py-3 text-sm font-semibold text-white hover:bg-[#651830] cursor-pointer"
               >
                 Contact for Refund
