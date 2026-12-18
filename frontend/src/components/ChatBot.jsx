@@ -1,5 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { supabase } from '../supabaseClient';
+import aiLogo from '../assets/subook-ai-logo.png';
+import aiHead from '../assets/robot-head.png';
 
 const API = 'https://subook.onrender.com';
 const REQUEST_TIMEOUT_MS = 10000;
@@ -456,7 +458,13 @@ export default function ChatBot({ isOpen, onClose }) {
         {/* Header */}
         <div className="bg-gradient-to-r from-[#7A1F3D] to-[#5c162d] px-5 py-4 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center text-lg">✨</div>
+            <div className="w-9 h-9 rounded-full bg-white flex items-center justify-center overflow-hidden ring-2 ring-[#F2B705]/70">
+                <img
+                    src={aiHead}
+                    alt="SUBook AI"
+                    className="w-full h-full object-contain"
+                />
+            </div>
             <div>
               <h3 className="text-white font-bold text-sm leading-tight">SUBook AI Assistant</h3>
               <p className="text-[#F3DCE4] text-[11px]">Venue & Event Recommendations</p>
@@ -477,9 +485,13 @@ export default function ChatBot({ isOpen, onClose }) {
         <div className="flex-1 overflow-y-auto p-4 bg-[#FAF8F9] space-y-3">
           {messages.length === 0 ? (
             <div className="flex flex-col items-center text-center mt-4 px-2">
-              <div className="w-16 h-16 rounded-2xl bg-[#F6E9EE] border border-[#E3DEE0] flex items-center justify-center mb-3 shadow-sm">
-                <span className="text-3xl">🤖</span>
-              </div>
+            <div className="w-16 h-16 rounded-2xl bg-[#F6E9EE] border border-[#E3DEE0] flex items-center justify-center mb-3 shadow-sm overflow-hidden">
+            <img
+                src={aiHead}
+                alt="SUBook AI"
+                className="w-full h-full object-contain p-1"
+            />
+            </div>
               <p className="text-sm font-semibold text-[#1F1A1C] mb-1">Hi! How can I help you today?</p>
               <p className="text-xs text-[#6B6468] mb-5 max-w-[260px]">
                 I can help you find venues, discover campus events, check booking rules, or answer FAQs.
