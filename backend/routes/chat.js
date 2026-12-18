@@ -34,8 +34,8 @@ const MY_TZ = 'Asia/Kuala_Lumpur';
 const DATE_FMT = new Intl.DateTimeFormat('en-MY', {
   day: 'numeric', month: 'short', year: 'numeric', timeZone: MY_TZ,
 });
-const TIME_FMT = new Intl.DateTimeFormat('en-GB', {
-  hour: '2-digit', minute: '2-digit', hour12: false, timeZone: MY_TZ,
+const TIME_FMT = new Intl.DateTimeFormat('en-MY', {
+  hour: 'numeric', minute: '2-digit', hour12: true, timeZone: MY_TZ,
 });
 
 function formatBookingWindow(startIso, endIso, bookingType) {
@@ -181,7 +181,7 @@ When the user asks about their own booking status:
    - Use **bold** for venue names, important numbers, and headings.
    - When listing venues or steps, use a NUMBERED list (1. 2. 3.), not bullet points.
    - Keep each list item on its own line.
-6. When reporting a booking's date/time, ALWAYS copy the exact formatted window from the data (e.g. "24 Dec 2026 (15:00 – 17:00)"). Do NOT convert to ISO 8601 (no "T00:00:00.000Z").
+6. When reporting a booking's date/time, ALWAYS copy the exact formatted window from the data. Never convert to ISO 8601 (no "T00:00:00.000Z" and no "T" or "Z"). Example of the exact format to use: "24 Dec 2026 (3:00 PM – 5:00 PM)".
 7. When asked about payment methods / how to pay / what payments are accepted, ALWAYS list all four: 1. DuitNow QR, 2. Touch 'n Go (TNG) eWallet, 3. FPX Online Banking, 4. Credit/Debit Card (Visa, Mastercard).
 8. When redirecting the user to a page, append a special tag at the very end of your reply in this exact format:
    [REDIRECT:/path|Button Label]
@@ -388,9 +388,8 @@ router.post('/api/chat', async (req, res) => {
       STATIC_KNOWLEDGE + venuesCtx + bookingsCtx + userBookings.text;
 
     const extraInstruction = userBookings.hasBookings
-      ? `\n\nThis user has personal bookings in USER'S RECENT BOOKINGS. If they ask about their booking status, list ALL recently updated bookings shown there (not only the latest), with venue, the exact formatted date/time window, and status. End with [REDIRECT:/booking-history|View Booking History].`
-      : `\n\nThis user has no personal bookings yet. If they ask about their booking status, say they have none yet and append [REDIRECT:/venues|Book a Venue].`;
-
+  ? `\n\nThis user has personal bookings in USER'S RECENT BOOKINGS. If they ask about their booking status, list ALL recently updated bookings shown there (not only the latest), with venue, the exact formatted date/time window, and status. Use the EXACT date/time window strings from USER'S RECENT BOOKINGS (do not change their format). End with [REDIRECT:/booking-history|View Booking History].`
+  : `\n\nThis user has no personal bookings yet. If they ask about their booking status, say they have none yet and append [REDIRECT:/venues|Book a Venue].`;
     const contents = [
       {
         role: 'user',

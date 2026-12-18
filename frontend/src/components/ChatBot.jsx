@@ -27,7 +27,6 @@ const PRESET_REDIRECTS = {
 
 const SKIP_PRESET = new Set(['Check Booking Status']);
 const PERSONAL_QUERY = /booking status|my booking|check booking|recent booking|my recent|status of my/i;
-
 const FOLLOW_UP = '\n\nIs there anything else I can help you with?';
 
 const QUICK_KEYWORDS = {
@@ -223,7 +222,6 @@ export default function ChatBot({ isOpen, onClose }) {
   const baseTranscriptRef = useRef('');
   const interimRef = useRef('');
 
-  // ── Auth: load history + clear on logout ──────────────────────
   useEffect(() => {
     let mounted = true;
 
@@ -269,7 +267,6 @@ export default function ChatBot({ isOpen, onClose }) {
     };
   }, []);
 
-  // ── Persist messages per user ─────────────────────────────────
   useEffect(() => {
     if (!userId) return;
     try {
@@ -289,7 +286,6 @@ export default function ChatBot({ isOpen, onClose }) {
     }
   }, [isOpen]);
 
-  // Voice setup
   useEffect(() => {
     const SpeechRecognition =
       window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -440,13 +436,11 @@ export default function ChatBot({ isOpen, onClose }) {
       ]);
     };
 
-    // 1. Exact preset
     if (PRESET_ANSWERS[content] && !SKIP_PRESET.has(content)) {
       addAssistant(PRESET_ANSWERS[content], { redirects: PRESET_REDIRECTS[content] || [] });
       return;
     }
 
-    // 2. Quick keyword match
     const lower = content.toLowerCase().trim();
     if (!isPersonal) {
       const cleaned = lower.replace(/[?.!]+$/g, '').trim();
@@ -462,7 +456,6 @@ export default function ChatBot({ isOpen, onClose }) {
       }
     }
 
-    // 3. localStorage cache (24h)
     const cacheKey = `chat_cache:${lower}`;
     if (!isPersonal) {
       try {
@@ -478,7 +471,6 @@ export default function ChatBot({ isOpen, onClose }) {
       } catch { /* ignore */ }
     }
 
-    // 4. Call backend
     setLoading(true);
     setSlow(false);
     const slowTimer = setTimeout(() => setSlow(true), 4000);
@@ -600,7 +592,13 @@ export default function ChatBot({ isOpen, onClose }) {
               {messages.map((m, i) => (
                 <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                   {m.role === 'assistant' && (
-                    <div className="w-7 h-7 rounded-full bg-[#7A1F3D] text-white text-xs flex items-center justify-center mr-2 shrink-0 mt-1">✨</div>
+                    <div className="w-7 h-7 rounded-full bg-white border border-[#E3DEE0] flex items-center justify-center mr-2 shrink-0 mt-1 overflow-hidden ring-1 ring-[#F2B705]/70">
+                      <img
+                        src={aiHead}
+                        alt="SUBook AI"
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
                   )}
                   <div
                     className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed ${
@@ -643,7 +641,13 @@ export default function ChatBot({ isOpen, onClose }) {
 
               {loading && (
                 <div className="flex justify-start items-center">
-                  <div className="w-7 h-7 rounded-full bg-[#7A1F3D] text-white text-xs flex items-center justify-center mr-2 shrink-0">✨</div>
+                  <div className="w-7 h-7 rounded-full bg-white border border-[#E3DEE0] flex items-center justify-center mr-2 shrink-0 overflow-hidden ring-1 ring-[#F2B705]/70">
+                    <img
+                      src={aiHead}
+                      alt="SUBook AI"
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
                   <div className="bg-white border border-[#E3DEE0] rounded-2xl rounded-bl-sm px-4 py-3 shadow-sm flex items-center gap-1.5">
                     <span className="w-1.5 h-1.5 bg-[#7A1F3D]/60 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
                     <span className="w-1.5 h-1.5 bg-[#7A1F3D]/60 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
