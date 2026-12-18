@@ -163,9 +163,9 @@ export default function BookingHistory() {
             <p className="mt-1 text-xs leading-relaxed text-[#7A1F3D]">
             {awaitingCount > 1 ? (
               <>
-              You have <strong className="font-semibold">{awaitingCount} bookings</strong>{' '}
-              awaiting payment. Open each booking below to complete payment before its
-              deadline — unpaid bookings are automatically cancelled.
+              Open each booking below to complete payment before its
+              deadline — unpaid bookings are automatically cancelled if exceed{' '}
+              <strong className="font-semibold">24 hrs</strong> deadline.
               </>
             ) : (
               <>
