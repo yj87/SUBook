@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import ProfileModal from '../components/ProfileModal';
 import MPPSidebar from '../components/MPPSidebar';
+import ProfileModal from '../components/ProfileModal';
 import { supabase } from '../supabaseClient';
+
+const PAGE_SIZE = 5;
 
 const STATUS_STYLES = {
   pending:   { label: 'Pending',   bg: '#FFF3CD', text: '#8A6D00' },
@@ -12,29 +14,54 @@ const STATUS_STYLES = {
   refunded:  { label: 'Refunded',  bg: '#E5E5E5', text: '#6B6468' },
 };
 
+const STATUS_LABELS = {
+  pending:   'Pending',
+  submitted: 'Submitted',
+  verified:  'Verified',
+  failed:    'Failed',
+  refunded:  'Refunded',
+};
+
 const SORT_OPTIONS = [
-  { value: 'newest',       label: 'Date (Newest)' },
-  { value: 'oldest',       label: 'Date (Oldest)' },
-  { value: 'amount_desc',  label: 'Amount (High → Low)' },
-  { value: 'amount_asc',   label: 'Amount (Low → High)' },
+  { value: 'newest',      label: 'Date (Newest)' },
+  { value: 'oldest',      label: 'Date (Oldest)' },
+  { value: 'amount_desc', label: 'Amount (High → Low)' },
+  { value: 'amount_asc',  label: 'Amount (Low → High)' },
 ];
 
-const DATE_FMT = new Intl.DateTimeFormat('en-MY', {
-  day: 'numeric', month: 'short', year: 'numeric',
+const DATE_FMT = new Intl.DateTimeFormat('en-GB', {
+  day: '2-digit', month: 'short', year: 'numeric',
   timeZone: 'Asia/Kuala_Lumpur',
 });
 const TIME_FMT = new Intl.DateTimeFormat('en-MY', {
   hour: '2-digit', minute: '2-digit', second: '2-digit',
   hour12: false, timeZone: 'Asia/Kuala_Lumpur',
 });
+const BOOKING_DATE_FMT = new Intl.DateTimeFormat('en-MY', {
+  day: 'numeric', month: 'short', year: 'numeric',
+  timeZone: 'Asia/Kuala_Lumpur',
+});
+const BOOKING_TIME_FMT = new Intl.DateTimeFormat('en-MY', {
+  hour: 'numeric', minute: '2-digit', hour12: true,
+  timeZone: 'Asia/Kuala_Lumpur',
+});
+
 const fmtMoney = (n) => `RM ${Number(n || 0).toFixed(2)}`;
 
-// Refund is only allowed after the booking's end_time has passed
 const isBookingEnded = (booking) =>
   !!booking?.end_time && new Date(booking.end_time).getTime() < Date.now();
 
 const canRefund = (payment) =>
   payment.payment_status === 'verified' && isBookingEnded(payment.booking);
+
+const formatBookingDateTime = (booking) => {
+  if (!booking?.start_time) return '—';
+  const start = new Date(booking.start_time);
+  const dateLabel = BOOKING_DATE_FMT.format(start);
+  if (booking.booking_type === 'daily') return `${dateLabel} (Whole day)`;
+  if (!booking?.end_time) return dateLabel;
+  return `${dateLabel}, ${BOOKING_TIME_FMT.format(start)} – ${BOOKING_TIME_FMT.format(new Date(booking.end_time))}`;
+};
 
 export default function M7TransactionHistory() {
   const navigate = useNavigate();
@@ -46,8 +73,10 @@ export default function M7TransactionHistory() {
   const [toast, setToast] = useState(null);
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterStatus, setFilterStatus] = useState('all');
+  const [filterStatus, setFilterStatus] = useState('');
   const [sortOrder, setSortOrder] = useState('newest');
+  const [page, setPage] = useState(1);
+  const [pageGroup, setPageGroup] = useState(0);
   const [refundingId, setRefundingId] = useState(null);
   const [selected, setSelected] = useState(null);
 
@@ -74,10 +103,12 @@ export default function M7TransactionHistory() {
               booking_id,
               booking_ref,
               event_name,
+              booking_type,
+              start_time,
+              end_time,
               quoted_rate,
               quoted_deposit,
-              end_time,
-              profiles!bookings_profile_id_fkey ( profile_id, full_name, role, matric_no ),
+              profiles!bookings_profile_id_fkey ( profile_id, full_name, role, matric_no, phone_no, email ),
               venues ( venue_name )
             )
           `)
@@ -100,9 +131,7 @@ export default function M7TransactionHistory() {
     const q = searchQuery.trim().toLowerCase();
 
     const rows = payments.filter((p) => {
-      if (filterStatus !== 'all' && p.payment_status !== filterStatus) {
-        return false;
-      }
+      if (filterStatus && p.payment_status !== filterStatus) return false;
 
       if (!q) return true;
 
@@ -111,6 +140,8 @@ export default function M7TransactionHistory() {
         p.payment_method,
         p.booking?.booking_ref,
         p.booking?.profiles?.full_name,
+        p.booking?.profiles?.email,
+        p.booking?.profiles?.phone_no,
         p.booking?.venues?.venue_name,
       ]
         .filter(Boolean)
@@ -136,6 +167,17 @@ export default function M7TransactionHistory() {
 
     return rows;
   }, [payments, searchQuery, filterStatus, sortOrder]);
+
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const totalPageGroups = Math.ceil(pageCount / 3);
+  const visiblePageNumbers = Array.from(
+    { length: Math.min(3, pageCount - pageGroup * 3) },
+    (_, index) => pageGroup * 3 + index + 1
+  );
+  const visiblePayments = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
+  // Reset to page 1 when filters change
+  useEffect(() => { setPage(1); setPageGroup(0); }, [searchQuery, filterStatus, sortOrder]);
 
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
@@ -175,178 +217,232 @@ export default function M7TransactionHistory() {
   };
 
   return (
-    <div className="flex flex-col md:flex-row min-h-screen md:h-screen bg-[#F6F4F5] md:overflow-hidden relative">
+    <div className="flex min-h-screen bg-[#F6F4F5]">
       <MPPSidebar
         isMobileMenuOpen={isMobileMenuOpen}
         setIsMobileMenuOpen={setIsMobileMenuOpen}
         setIsProfileOpen={setIsProfileOpen}
       />
 
-      <main className="flex-1 min-w-0 p-4 md:p-10 flex flex-col md:h-full md:overflow-hidden">
-        <div className="flex items-center gap-3 md:hidden mb-6 shrink-0">
-          <button
-            className="text-[#1F1A1C] p-1 -ml-1 cursor-pointer"
-            onClick={() => setIsMobileMenuOpen(true)}
+      <main className="min-w-0 flex-1 p-4 md:p-10">
+        {/* Header */}
+        <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold text-[#1F1A1C] md:text-[28px]">Transaction History</h1>
+            <p className="mt-1 text-sm text-[#6B6468]">Review transaction record</p>
+          </div>
+          <div className="text-right">
+            <p className="text-xs font-semibold text-[#1F1A1C]">
+              {new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).format(new Date())}
+            </p>
+            <p className="mt-1 text-[10px] text-[#6B6468]">All students, clubs &amp; societies</p>
+          </div>
+        </div>
+
+        {/* Filters */}
+        <div className="mb-4 grid gap-2 sm:grid-cols-[minmax(240px,1fr)_auto_auto_auto]">
+          <div className="flex items-center rounded-lg border border-[#E3DEE0] bg-white px-3">
+            <span className="mr-2 text-[#6B6468]">⌕</span>
+            <input
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder="Search ref, user, email, venue..."
+              className="w-full bg-transparent py-2 text-xs outline-none"
+            />
+          </div>
+
+          <select
+            value={filterStatus}
+            onChange={(event) => setFilterStatus(event.target.value)}
+            className="cursor-pointer rounded-lg border border-[#E3DEE0] bg-white px-3 py-2 text-xs text-[#6B6468]"
           >
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-              <path d="M4 6h16M4 12h16M4 18h16" />
-            </svg>
-          </button>
+            <option value="">All statuses</option>
+            <option value="pending">Pending</option>
+            <option value="submitted">Submitted</option>
+            <option value="verified">Verified</option>
+            <option value="failed">Failed</option>
+            <option value="refunded">Refunded</option>
+          </select>
+
+          <select
+            value={sortOrder}
+            onChange={(event) => setSortOrder(event.target.value)}
+            className="cursor-pointer rounded-lg border border-[#E3DEE0] bg-white px-3 py-2 text-xs text-[#6B6468]"
+          >
+            {SORT_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>{opt.label}</option>
+            ))}
+          </select>
         </div>
 
-        <div className="mb-8 shrink-0">
-          <h1 className="text-2xl md:text-[28px] font-bold text-[#1F1A1C]">Transaction History</h1>
-          <p className="text-sm text-[#6B6468]">Review transaction record</p>
-        </div>
+        {/* Loading / error / table */}
+        {loading && (
+          <div className="rounded-xl border border-[#E3DEE0] bg-white p-10 text-center text-sm text-[#6B6468]">
+            Loading transactions…
+          </div>
+        )}
 
-        <div className="rounded-xl border border-[#E3DEE0] bg-white flex flex-col flex-1 min-h-0 overflow-hidden">
-          {/* Header + filters */}
-          <div className="shrink-0 p-5 border-b border-[#E3DEE0] flex flex-col gap-4">
-            <div className="flex flex-wrap justify-between items-center gap-3">
-              <p className="text-[#344256] text-xl font-semibold">Transaction List</p>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="relative">
-                  <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#65758B]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                    <circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" />
-                  </svg>
-                  <input
-                    type="text"
-                    placeholder="Search ref, method, user, venue..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-72 h-10 pl-9 pr-3 rounded-[10px] border border-[#E1E7EF] bg-[#F8FAFC] text-sm text-[#344256] outline-none focus:border-[#7A1F3D]"
-                  />
-                </div>
+        {!loading && error && (
+          <div className="rounded-xl border border-red-200 bg-white p-10 text-center text-sm text-red-700">
+            {error}
+          </div>
+        )}
 
-                <select
-                  value={filterStatus}
-                  onChange={(e) => setFilterStatus(e.target.value)}
-                  className="h-10 px-3 rounded-[10px] border border-[#E1E7EF] bg-[#F8FAFC] text-sm text-[#344256] cursor-pointer"
+        {!loading && !error && (
+          <div className="overflow-hidden rounded-xl border border-[#E3DEE0] bg-white">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[900px] text-left text-xs">
+                <thead className="border-b border-[#E3DEE0] bg-[#FAF8F9] text-[10px] text-[#6B6468]">
+                  <tr>
+                    <th className="px-4 py-3">Transaction Ref</th>
+                    <th className="px-4 py-3">Paid At</th>
+                    <th className="px-4 py-3">User</th>
+                    <th className="px-4 py-3">Venue</th>
+                    <th className="px-4 py-3">Booking date &amp; time</th>
+                    <th className="px-4 py-3">Amount</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visiblePayments.map((p) => {
+                    const status = STATUS_STYLES[p.payment_status] || STATUS_STYLES.failed;
+                    const refundable = canRefund(p);
+                    const requester = p.booking?.profiles?.full_name || 'Unknown requester';
+                    const role = p.booking?.profiles?.role === 'club_representative' ? 'Club' : 'Student';
+
+                    return (
+                      <tr key={p.payment_id} className="border-b border-[#EEE8EA] align-middle hover:bg-[#FAF8F9]">
+                        <td className="px-4 py-3">
+                          <p className="font-semibold text-[#1F1A1C]">{p.transaction_reference || '—'}</p>
+                          <p className="mt-1 font-mono text-[10px] text-[#6B6468]">
+                            {p.booking?.booking_ref || '—'}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3 text-[#6B6468]">
+                          <p className="text-[#1F1A1C]">
+                            {DATE_FMT.format(new Date(p.payment_date || p.created_at))}
+                          </p>
+                          <p className="mt-1 text-[10px]">{TIME_FMT.format(new Date(p.created_at))}</p>
+                        </td>
+                        <td className="px-4 py-3">
+                          <p className="font-semibold text-[#1F1A1C]">{requester}</p>
+                          <p className="mt-1 text-[10px] text-[#6B6468]">
+                            {role}{p.booking?.profiles?.matric_no ? ` · ${p.booking.profiles.matric_no}` : ''}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3">
+                          <p className="font-semibold text-[#1F1A1C]">
+                            {p.booking?.venues?.venue_name || '—'}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3 text-[#6B6468]">
+  <p className="text-[#1F1A1C] whitespace-nowrap">
+    {p.booking?.start_time
+      ? BOOKING_DATE_FMT.format(new Date(p.booking.start_time))
+      : '—'}
+  </p>
+  {p.booking?.booking_type === 'daily' ? (
+    <p className="mt-1 text-[10px]">Full day</p>
+  ) : p.booking?.end_time ? (
+    <p className="mt-1 text-[10px] whitespace-nowrap">
+      {BOOKING_TIME_FMT.format(new Date(p.booking.start_time))}–{BOOKING_TIME_FMT.format(new Date(p.booking.end_time))}
+    </p>
+  ) : null}
+</td>
+                        <td className="px-4 py-3">
+                          <p className="font-semibold text-[#7A1F3D]">{fmtMoney(p.amount)}</p>
+                          {p.booking?.quoted_deposit != null && (
+                            <p className="mt-1 text-[10px] text-[#6B6468]">
+                              Deposit: {fmtMoney(p.booking.quoted_deposit)}
+                            </p>
+                          )}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className="inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-[10px] font-semibold"
+                            style={{ backgroundColor: status.bg, color: status.text }}
+                          >
+                            {STATUS_LABELS[p.payment_status] || status.label}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setSelected(p)}
+                              className="cursor-pointer inline-flex items-center gap-1 shrink-0 rounded-lg border border-[#E3DEE0] bg-[#FAF8F9] px-2.5 py-1.5 text-[10px] font-semibold text-[#7A1F3D]"
+                            >
+                              <span>◉</span> View Details
+                            </button>
+                            {refundable && (
+                              <button
+                                type="button"
+                                onClick={() => handleRefund(p)}
+                                disabled={refundingId === p.payment_id}
+                                className="whitespace-nowrap rounded-lg bg-[#A12632] px-2.5 py-1.5 text-[10px] font-semibold text-white hover:bg-red-800 disabled:opacity-50 cursor-pointer"
+                              >
+                                {refundingId === p.payment_id ? 'Refunding…' : 'Refund Deposit'}
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Footer / pagination */}
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-[10px] text-[#6B6468]">
+              <span>
+                Showing {filtered.length ? (page - 1) * PAGE_SIZE + 1 : 0}–{Math.min(page * PAGE_SIZE, filtered.length)} of {filtered.length} transactions
+              </span>
+
+              <div className="flex items-center gap-3">
+                <span>{PAGE_SIZE} per page</span>
+
+                <button
+                  type="button"
+                  disabled={pageGroup === 0}
+                  onClick={() => {
+                    const newGroup = pageGroup - 1;
+                    setPageGroup(newGroup);
+                    setPage(newGroup * 3 + 1);
+                  }}
+                  className="disabled:opacity-30 cursor-pointer"
                 >
-                  <option value="all">All Status</option>
-                  <option value="pending">Pending</option>
-                  <option value="submitted">Submitted</option>
-                  <option value="verified">Verified</option>
-                  <option value="failed">Failed</option>
-                  <option value="refunded">Refunded</option>
-                </select>
+                  ‹
+                </button>
 
-                <select
-                  value={sortOrder}
-                  onChange={(e) => setSortOrder(e.target.value)}
-                  className="h-10 px-3 rounded-[10px] border border-[#E1E7EF] bg-[#F8FAFC] text-sm text-[#344256] cursor-pointer"
+                {visiblePageNumbers.map((value) => (
+                  <button
+                    type="button"
+                    key={value}
+                    onClick={() => setPage(value)}
+                    className={`cursor-pointer h-6 w-6 rounded-md ${page === value ? 'bg-[#7A1F3D] text-white' : ''}`}
+                  >
+                    {value}
+                  </button>
+                ))}
+
+                <button
+                  type="button"
+                  disabled={pageGroup >= totalPageGroups - 1}
+                  onClick={() => {
+                    const newGroup = pageGroup + 1;
+                    setPageGroup(newGroup);
+                    setPage(newGroup * 3 + 1);
+                  }}
+                  className="cursor-pointer disabled:opacity-30"
                 >
-                  {SORT_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>{opt.label}</option>
-                  ))}
-                </select>
+                  ›
+                </button>
               </div>
             </div>
           </div>
-
-          {/* Table */}
-          <div className="flex-1 overflow-auto">
-            {loading ? (
-              <p className="p-6 text-center text-sm text-[#6B6468]">Loading transactions…</p>
-            ) : error ? (
-              <p className="p-6 text-center text-sm text-red-700">{error}</p>
-            ) : filtered.length === 0 ? (
-              <div className="p-10 text-center">
-                <p className="text-sm text-[#6B6468]">No transactions match your filters.</p>
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[900px] text-left text-sm">
-                  <thead className="border-b border-[#E3DEE0] bg-[#FAF9FA] sticky top-0 z-10">
-                    <tr>
-                      <th className="px-6 py-3 text-xs font-semibold text-[#6B6468]">Transaction Ref</th>
-                      <th className="px-6 py-3 text-xs font-semibold text-[#6B6468]">Date &amp; Time</th>
-                      <th className="px-6 py-3 text-xs font-semibold text-[#6B6468]">User</th>
-                      <th className="px-6 py-3 text-xs font-semibold text-[#6B6468]">Venue</th>
-                      <th className="px-6 py-3 text-xs font-semibold text-[#6B6468]">Amount</th>
-                      <th className="px-6 py-3 text-xs font-semibold text-[#6B6468]">Status</th>
-                      <th className="px-6 py-3 text-xs font-semibold text-[#6B6468]">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filtered.map((p) => {
-                      const status = STATUS_STYLES[p.payment_status] || STATUS_STYLES.failed;
-                      const refundable = canRefund(p);
-                      return (
-                        <tr key={p.payment_id} className="border-b border-[#E3DEE0] last:border-b-0">
-                          <td className="px-6 py-4">
-                            <p className="font-mono text-xs font-semibold text-[#344256]">
-                              {p.transaction_reference || '—'}
-                            </p>
-                            <p className="mt-0.5 text-[11px] text-[#65758B]">
-                              {p.booking?.booking_ref || '—'}
-                            </p>
-                          </td>
-                          <td className="px-6 py-4 text-[#344256]">
-                            <p>{DATE_FMT.format(new Date(p.payment_date || p.created_at))}</p>
-                            <p className="mt-0.5 text-[11px] text-[#65758B]">
-                              {TIME_FMT.format(new Date(p.created_at))}
-                            </p>
-                          </td>
-                          <td className="px-6 py-4">
-                            <p className="text-[#344256] truncate max-w-[180px]" title={p.booking?.profiles?.full_name}>
-                              {p.booking?.profiles?.full_name || '—'}
-                            </p>
-                            <p className="mt-0.5 text-[11px] text-[#65758B] capitalize">
-                              {p.booking?.profiles?.role === 'club_representative'
-                                ? 'Club/Society'
-                                : p.booking?.profiles?.role || '—'}
-                            </p>
-                          </td>
-                          <td className="px-6 py-4">
-                            <p className="text-[#344256] truncate max-w-[160px]" title={p.booking?.venues?.venue_name}>
-                              {p.booking?.venues?.venue_name || '—'}
-                            </p>
-                          </td>
-                          <td className="px-6 py-4">
-                            <p className="font-semibold text-[#7A1F3D]">{fmtMoney(p.amount)}</p>
-                            {p.payment_status === 'refunded' && p.booking?.quoted_deposit && (
-                              <p className="mt-0.5 text-[11px] text-[#6B6468]">
-                                Deposit: {fmtMoney(p.booking.quoted_deposit)}
-                              </p>
-                            )}
-                          </td>
-                          <td className="px-6 py-4">
-                            <span
-                              className="inline-flex whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold"
-                              style={{ backgroundColor: status.bg, color: status.text }}
-                            >
-                              {status.label}
-                            </span>
-                          </td>
-                          <td className="px-6 py-4">
-                            <div className="flex items-center gap-2">
-                              <button
-                                onClick={() => setSelected(p)}
-                                className="cursor-pointer whitespace-nowrap rounded-lg bg-[#7A1F3D] px-4 py-2 text-xs font-semibold text-white hover:bg-[#651830]"
-                              >
-                                View
-                              </button>
-                              {refundable && (
-                                <button
-                                  onClick={() => handleRefund(p)}
-                                  disabled={refundingId === p.payment_id}
-                                  className="whitespace-nowrap rounded-lg bg-[#A12632] px-4 py-2 text-xs font-semibold text-white hover:bg-red-800 disabled:opacity-50 cursor-pointer"
-                                >
-                                  {refundingId === p.payment_id ? 'Refunding…' : 'Refund Deposit'}
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </div>
+        )}
       </main>
 
       {/* Details modal */}
@@ -393,8 +489,16 @@ export default function M7TransactionHistory() {
                 <dd className="text-[#1F1A1C]">{selected.booking?.booking_ref || '—'}</dd>
                 <dt className="text-[#65758B]">Applicant</dt>
                 <dd className="text-[#1F1A1C]">{selected.booking?.profiles?.full_name || '—'}</dd>
+                <dt className="text-[#65758B]">Matric no</dt>
+                <dd className="text-[#1F1A1C]">{selected.booking?.profiles?.matric_no || '—'}</dd>
+                <dt className="text-[#65758B]">Email</dt>
+                <dd className="text-[#1F1A1C] break-all">{selected.booking?.profiles?.email || '—'}</dd>
+                <dt className="text-[#65758B]">Phone</dt>
+                <dd className="text-[#1F1A1C]">{selected.booking?.profiles?.phone_no || '—'}</dd>
                 <dt className="text-[#65758B]">Venue</dt>
                 <dd className="text-[#1F1A1C]">{selected.booking?.venues?.venue_name || '—'}</dd>
+                <dt className="text-[#65758B]">Booking date &amp; time</dt>
+                <dd className="text-[#1F1A1C]">{formatBookingDateTime(selected.booking)}</dd>
                 <dt className="text-[#65758B]">Amount paid</dt>
                 <dd className="text-[#7A1F3D] font-semibold">{fmtMoney(selected.amount)}</dd>
                 <dt className="text-[#65758B]">Booking rate</dt>
