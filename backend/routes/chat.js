@@ -29,6 +29,30 @@ const supabase =
 const CACHE = new Map();
 const CACHE_TTL = 60 * 60 * 1000;
 
+// ── Consistent date/time formatting (MYT) ─────────────────────────
+const MY_TZ = 'Asia/Kuala_Lumpur';
+const DATE_FMT = new Intl.DateTimeFormat('en-MY', {
+  day: 'numeric', month: 'short', year: 'numeric', timeZone: MY_TZ,
+});
+const TIME_FMT = new Intl.DateTimeFormat('en-GB', {
+  hour: '2-digit', minute: '2-digit', hour12: false, timeZone: MY_TZ,
+});
+
+function formatBookingWindow(startIso, endIso, bookingType) {
+  if (!startIso) return '?';
+  const start = new Date(startIso);
+  if (Number.isNaN(start.getTime())) return '?';
+
+  const dateLabel = DATE_FMT.format(start);
+  if (bookingType === 'daily') {
+    return `${dateLabel} (Whole day 08:00 – 24:00)`;
+  }
+  if (!endIso) return `${dateLabel} (${TIME_FMT.format(start)})`;
+  const end = new Date(endIso);
+  if (Number.isNaN(end.getTime())) return `${dateLabel} (${TIME_FMT.format(start)})`;
+  return `${dateLabel} (${TIME_FMT.format(start)} – ${TIME_FMT.format(end)})`;
+}
+
 // ── KNOWLEDGE BASE ────────────────────────────────────────────────
 const STATIC_KNOWLEDGE = `
 You are the SUBook AI Assistant for Universiti Teknologi Malaysia (UTM).
@@ -132,8 +156,8 @@ Response time: 2 working days. For urgent matters during office hours, use Teleg
 === LIVE DATA (DATABASE) ===
 You have access to:
 1. CURRENT VENUES (live from venues table): venue_name, capacity, is_shared.
-2. CURRENT BOOKINGS (live from bookings table): venue_name, event_name, start_time, end_time, booking_type, expected_attendees, status.
-3. USER'S RECENT BOOKINGS (the logged-in user's own bookings updated/submitted within the last 7 days).
+2. CURRENT BOOKINGS (live from bookings table): venue_name, event_name, date/time window, booking_type, expected_attendees, status.
+3. USER'S RECENT BOOKINGS (the logged-in user's own bookings updated/submitted within the last 7 days), with pre-formatted date/time windows.
 Use this live data to answer questions about:
 - Which venues exist and their capacity
 - Which bookings exist on specific dates/times
@@ -143,7 +167,7 @@ Use this live data to answer questions about:
 Do NOT invent dates, times, or attendees. If the data is not in CURRENT VENUES, CURRENT BOOKINGS, or USER'S RECENT BOOKINGS, say so and use [FALLBACK] if unsure.
 
 When the user asks about their own booking status:
-- Look at USER'S RECENT BOOKINGS. List ALL recently updated bookings (not just one) with: venue, date/time, status, and reason if rejected.
+- Look at USER'S RECENT BOOKINGS. List ALL recently updated bookings (not just one) with: venue, the exact date/time window as given, status, and reason if rejected.
 - Group them clearly (e.g. 1. ... 2. ... 3. ...).
 - Always append [REDIRECT:/booking-history|View Booking History] at the end.
 - If there are no personal bookings listed, tell them they have none yet and append [REDIRECT:/venues|Book a Venue].
@@ -157,8 +181,9 @@ When the user asks about their own booking status:
    - Use **bold** for venue names, important numbers, and headings.
    - When listing venues or steps, use a NUMBERED list (1. 2. 3.), not bullet points.
    - Keep each list item on its own line.
-6. When asked about payment methods / how to pay / what payments are accepted, ALWAYS list all four: 1. DuitNow QR, 2. Touch 'n Go (TNG) eWallet, 3. FPX Online Banking, 4. Credit/Debit Card (Visa, Mastercard).
-7. When redirecting the user to a page, append a special tag at the very end of your reply in this exact format:
+6. When reporting a booking's date/time, ALWAYS copy the exact formatted window from the data (e.g. "24 Dec 2026 (15:00 – 17:00)"). Do NOT convert to ISO 8601 (no "T00:00:00.000Z").
+7. When asked about payment methods / how to pay / what payments are accepted, ALWAYS list all four: 1. DuitNow QR, 2. Touch 'n Go (TNG) eWallet, 3. FPX Online Banking, 4. Credit/Debit Card (Visa, Mastercard).
+8. When redirecting the user to a page, append a special tag at the very end of your reply in this exact format:
    [REDIRECT:/path|Button Label]
    Example: [REDIRECT:/venues|Book Venue]
    Example: [REDIRECT:/faq|View FAQ]
@@ -221,14 +246,13 @@ async function getLiveBookingsContext() {
       data
         .map((b) => {
           const venue = b.venues?.venue_name || 'Unknown venue';
-          const start = b.start_time ? new Date(b.start_time).toISOString() : '?';
-          const end = b.end_time ? new Date(b.end_time).toISOString() : '?';
+          const windowLabel = formatBookingWindow(b.start_time, b.end_time, b.booking_type);
           const type = b.booking_type || 'hourly';
           const attendees = b.expected_attendees ?? '?';
           const status = b.status || 'unknown';
           const name = b.event_name || '—';
           const ref = b.booking_ref || b.booking_id;
-          return `- [${ref}] ${venue} | "${name}" | ${type} | ${start} → ${end} | ${attendees} pax | status: ${status}`;
+          return `- [${ref}] ${venue} | "${name}" | ${type} | ${windowLabel} | ${attendees} pax | status: ${status}`;
         })
         .join('\n')
     );
@@ -288,12 +312,13 @@ async function getUserBookingsContext(authToken) {
 
     const lines = rows.map((b) => {
       const venue = b.venues?.venue_name || '?';
-      const start = b.start_time ? new Date(b.start_time).toISOString() : '?';
-      const end = b.end_time ? new Date(b.end_time).toISOString() : '?';
+      const windowLabel = formatBookingWindow(b.start_time, b.end_time, b.booking_type);
       const ref = b.booking_ref || b.booking_id;
       const reason = b.rejection_reason ? ` | rejection: ${b.rejection_reason}` : '';
-      const updated = b.updated_at ? new Date(b.updated_at).toISOString() : (b.submitted_at ? new Date(b.submitted_at).toISOString() : '?');
-      return `- [${ref}] ${venue} | "${b.event_name || '—'}" | ${b.booking_type || 'hourly'} | ${start} → ${end} | ${b.expected_attendees ?? '?'} pax | status: ${b.status} | updated: ${updated}${reason}`;
+      const updated = b.updated_at
+        ? DATE_FMT.format(new Date(b.updated_at))
+        : (b.submitted_at ? DATE_FMT.format(new Date(b.submitted_at)) : '?');
+      return `- [${ref}] ${venue} | "${b.event_name || '—'}" | ${b.booking_type || 'hourly'} | ${windowLabel} | ${b.expected_attendees ?? '?'} pax | status: ${b.status} | updated: ${updated}${reason}`;
     });
 
     return {
@@ -363,7 +388,7 @@ router.post('/api/chat', async (req, res) => {
       STATIC_KNOWLEDGE + venuesCtx + bookingsCtx + userBookings.text;
 
     const extraInstruction = userBookings.hasBookings
-      ? `\n\nThis user has personal bookings in USER'S RECENT BOOKINGS. If they ask about their booking status, list ALL recently updated bookings shown there (not only the latest), with venue, date/time, and status. End with [REDIRECT:/booking-history|View Booking History].`
+      ? `\n\nThis user has personal bookings in USER'S RECENT BOOKINGS. If they ask about their booking status, list ALL recently updated bookings shown there (not only the latest), with venue, the exact formatted date/time window, and status. End with [REDIRECT:/booking-history|View Booking History].`
       : `\n\nThis user has no personal bookings yet. If they ask about their booking status, say they have none yet and append [REDIRECT:/venues|Book a Venue].`;
 
     const contents = [

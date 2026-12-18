@@ -223,7 +223,7 @@ export default function ChatBot({ isOpen, onClose }) {
   const baseTranscriptRef = useRef('');
   const interimRef = useRef('');
 
-  // ── Auth: track user + load history + clear on logout ─────────
+  // ── Auth: load history + clear on logout ──────────────────────
   useEffect(() => {
     let mounted = true;
 
@@ -233,7 +233,6 @@ export default function ChatBot({ isOpen, onClose }) {
 
       if (user?.id) {
         setUserId(user.id);
-        // Load saved history for this user
         try {
           const raw = localStorage.getItem(`${HISTORY_KEY_PREFIX}${user.id}`);
           if (raw) {
@@ -246,7 +245,6 @@ export default function ChatBot({ isOpen, onClose }) {
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT') {
-        // Clear all chat history keys on logout
         try {
           const keys = Object.keys(localStorage).filter((k) => k.startsWith(HISTORY_KEY_PREFIX));
           keys.forEach((k) => localStorage.removeItem(k));
@@ -271,7 +269,7 @@ export default function ChatBot({ isOpen, onClose }) {
     };
   }, []);
 
-  // ── Persist messages whenever they change ─────────────────────
+  // ── Persist messages per user ─────────────────────────────────
   useEffect(() => {
     if (!userId) return;
     try {
@@ -279,7 +277,6 @@ export default function ChatBot({ isOpen, onClose }) {
     } catch { /* ignore */ }
   }, [messages, userId]);
 
-  // Auto-scroll
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, loading, slow]);
