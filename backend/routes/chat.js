@@ -51,7 +51,7 @@ Go to dashboard → "Booking History". Shows venue, date, time, current status.
 - "Rejected" = view MPP reason in details.
 
 4. When do I need to pay?
-Payment required depending on venue/MPP policies. Once approved, status becomes "Approved – Awaiting Payment" with a strict 24-hour deadline. Click "Proceed to Payment". Booking confirmed only after payment verification. If unpaid in 24 hours, auto-cancelled and slot released.
+Payment required depending on venue/MPP policies. Once approved, status becomes "Approved – Awaiting Payment" with a strict 24-hour deadline. Click "Proceed to Payment" to pay via HitPay — supported methods: **DuitNow QR, Touch 'n Go (TNG), FPX Online Banking, and Credit/Debit Card**. Booking confirmed only after payment verification. If unpaid in 24 hours, auto-cancelled and slot released.
 
 5. What if I don't pay within 24 hours?
 System auto-transitions booking to "Cancelled – Unpaid". Slot instantly released back to public calendar. Automated notification sent.
@@ -91,6 +91,15 @@ Once MPP approves, status = "Approved – Awaiting Payment". 24 hours to pay via
 
 8. Can we book multiple venues for the same event?
 Yes. Submit separate booking requests for each venue. Select same date/timings for all so MPP can approve together without conflict.
+
+=== PAYMENT METHODS (HitPay) ===
+Payments are processed through HitPay (secure checkout). Supported payment methods:
+1. **DuitNow QR** — scan with any Malaysian banking app
+2. **Touch 'n Go (TNG) eWallet**
+3. **FPX** — Online banking (Maybank2u, CIMB Clicks, Public Bank, RHB, etc.)
+4. **Credit / Debit Card** — Visa, Mastercard
+
+All payment methods are handled on HitPay's secure page after clicking "Proceed to Payment".
 
 === BOOKING RULES & TERMS ===
 - Bookings require at least 3 calendar days advance notice.
@@ -148,7 +157,8 @@ When the user asks about their own booking status:
    - Use **bold** for venue names, important numbers, and headings.
    - When listing venues or steps, use a NUMBERED list (1. 2. 3.), not bullet points.
    - Keep each list item on its own line.
-6. When redirecting the user to a page, append a special tag at the very end of your reply in this exact format:
+6. When asked about payment methods / how to pay / what payments are accepted, ALWAYS list all four: 1. DuitNow QR, 2. Touch 'n Go (TNG) eWallet, 3. FPX Online Banking, 4. Credit/Debit Card (Visa, Mastercard).
+7. When redirecting the user to a page, append a special tag at the very end of your reply in this exact format:
    [REDIRECT:/path|Button Label]
    Example: [REDIRECT:/venues|Book Venue]
    Example: [REDIRECT:/faq|View FAQ]
@@ -236,10 +246,8 @@ async function getUserBookingsContext(authToken) {
     const { data: { user }, error: authErr } = await supabase.auth.getUser(authToken);
     if (authErr || !user) return { text: '', hasBookings: false };
 
-    // Last 7 days window
     const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
-    // Fetch bookings updated OR submitted within last 7 days
     const { data: updatedData, error: updErr } = await supabase
       .from('bookings')
       .select(`
@@ -257,7 +265,6 @@ async function getUserBookingsContext(authToken) {
 
     let rows = updatedData || [];
 
-    // If nothing in last 7 days, fall back to the 3 most recent bookings overall
     if (rows.length === 0) {
       const { data: fallback, error: fbErr } = await supabase
         .from('bookings')
@@ -338,7 +345,6 @@ router.post('/api/chat', async (req, res) => {
   const lastMsg = messages[messages.length - 1].content.toLowerCase().trim();
   const isPersonalQuery = /booking status|my booking|check booking|recent booking|my recent|status of my/.test(lastMsg);
 
-  // Only read cache for non-personal queries
   if (!isPersonalQuery) {
     const cached = CACHE.get(lastMsg);
     if (cached && Date.now() - cached.ts < CACHE_TTL) {
