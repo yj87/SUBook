@@ -80,9 +80,12 @@ Rules:
 - Use null when a field is not present. Do not invent values.`;
 
 // ── Prompt 2: Event Poster ───────────────────────────────────────────
-// ── Prompt 2: Event Poster ───────────────────────────────────────────
-const EVENT_POSTER_PROMPT = `Extract these fields from this event poster. Return ONLY valid JSON:
+const EVENT_POSTER_PROMPT = `You must decide whether the supplied image is an EVENT POSTER.
+
+Return ONLY valid JSON with this exact shape:
 {
+  "isEventPoster": true or false,
+  "reason": "short explanation if not a poster, otherwise null",
   "eventName": "string or null",
   "category": "string or null",
   "eventDate": "YYYY-MM-DD or null",
@@ -96,18 +99,30 @@ const EVENT_POSTER_PROMPT = `Extract these fields from this event poster. Return
   "registrationLink": "string or null"
 }
 
-Rules:
-- LANGUAGE: Detect the language of the poster. If Malay, translate values to English. If English, return as-is.
-- eventDate: convert any date format (e.g. "12 Dec 2026", "12/12/2026") to YYYY-MM-DD. null if unclear.
-- startTime / endTime: 24-hour HH:MM (e.g. "09:00", "12:00"). If poster says "9:00 AM – 12:00 PM", return startTime "09:00", endTime "12:00". null if unclear.
-- venue: venue/location name only (no full address). e.g. "Seminar Hall, SUB".
-- category: if the poster prints categories/tags, return them as one string separated by commas (e.g. "Workshop, Talk, Competition"). If NOT printed, INFER 1–3 short categories from the event title/description (e.g. "AI in Industry" + talk/workshop → "Technology, Talk, Workshop"). Do not leave it empty if you can infer.
-- description: 1–2 sentence English summary of the event from the poster text (max ~250 chars). Strip filler like "Describe your event here...".
-- organizer: club/organizer name printed on poster.
-- contact: email or phone printed on the poster. null if none.
-- expectedAttendees: integer. If poster says "≈ 50" or "= 50", return 50. null if none.
-- registrationLink: full URL printed on the poster (e.g. "https://forms.gle/abc123xyz"). If no URL is printed but there is a QR code, return null.
-- Use null when a field is not present. Do not invent values except for category inference.`;
+WHAT COUNTS AS AN EVENT POSTER:
+- A promotional/advertising graphic for an event (e.g. poster, flyer, banner).
+- Usually contains an event title, date, and some of: time, venue, organiser, description, contact, registration link.
+- Layout is visual: large title, dates, decorative design.
+
+WHAT DOES NOT COUNT:
+- Project proposals, reports, meeting minutes, timetables, receipts, invoices, assignments, letters, forms, certificates, slides, spreadsheets, or any text-heavy document without a promotional layout.
+- If it is one of these, set "isEventPoster": false and set ALL other fields to null.
+
+STRICT EXTRACTION RULES:
+- Only return a value if it is EXPLICITLY PRINTED on the poster.
+- NEVER invent, guess, or fill default values (do NOT return "club@utm.my", "50", "Seminar Hall", etc. unless those exact values appear on the poster).
+- If a field is not present, return null.
+- eventDate: convert any date format to YYYY-MM-DD; null if unclear.
+- startTime / endTime: 24-hour HH:MM; null if unclear.
+- expectedAttendees: integer. If the poster shows "≈ 50", return 50. If not printed, null.
+- registrationLink: only if a URL is printed. null otherwise.
+- category: if the poster prints categories/tags, return them as a comma string. If not printed, INFER 1–3 short categories from the title/description (e.g. "AI in Industry" + talk → "Technology, Talk").
+- description: 1–2 sentence summary of the poster text (max 250 chars). Do not invent details.
+- organizer: only if printed. null otherwise.
+- contact: only if printed (email or phone). null otherwise.
+- reason: if isEventPoster=false, one short sentence describing what the image appears to be (e.g. "This looks like an academic project proposal, not an event poster.").
+
+If isEventPoster=false, ALL extraction fields must be null.`;
 
 function parseExtracted(result) {
   const raw = result.response.text().trim()
