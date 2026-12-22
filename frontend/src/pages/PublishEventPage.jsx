@@ -120,6 +120,29 @@ export default function PublishEventPage() {
         return null;
       };
 
+      // ── OPTION 1: Detect if OCR returned nothing useful ──────
+      const usefulFields = [
+        pick('eventName', 'event_name', 'title'),
+        pick('eventDate', 'event_date'),
+        pick('startTime', 'start_time'),
+        pick('endTime', 'end_time'),
+        pick('venue', 'location'),
+        pick('description'),
+        pick('contact', 'contact_email', 'email'),
+        pick('category'),
+        pick('registrationLink', 'registration_link'),
+      ];
+
+      const foundSomething = usefulFields.some(v => v !== null);
+
+      if (!foundSomething) {
+        setOcrError(
+          'Could not read any data from this poster. Please upload a clearer image of a valid event poster, or fill the form manually.'
+        );
+        setOcrStatus('error');
+        return;
+      }
+
       const attendeesRaw = pick('expectedAttendees', 'expected_attendees', 'attendees');
       const attendeesNum = attendeesRaw ? Number(String(attendeesRaw).replace(/[^\d]/g, '')) : 0;
 
@@ -172,7 +195,6 @@ export default function PublishEventPage() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error('Not signed in');
 
-      // Look up the club by representative_id (not profiles.club_id)
       const { data: club, error: clubErr } = await supabase
         .from('clubs')
         .select('club_id')
@@ -294,8 +316,12 @@ export default function PublishEventPage() {
                 AI OCR extracted
               </div>
             )}
+
+            {/* ── OPTION 2: Error banner ── */}
             {ocrError && (
-              <p className="mt-2 text-xs text-[#A12632]">{ocrError}</p>
+              <div className="mt-3 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2">
+                <p className="text-xs font-semibold text-[#A12632]">{ocrError}</p>
+              </div>
             )}
           </div>
 
