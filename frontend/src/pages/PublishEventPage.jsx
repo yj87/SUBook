@@ -42,7 +42,6 @@ export default function PublishEventPage() {
     if (errors[k]) setErrors(prev => ({ ...prev, [k]: '' }));
   };
 
-  // Normalise date strings → YYYY-MM-DD
   const toISO = (d) => {
     if (!d) return '';
     if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
@@ -50,7 +49,6 @@ export default function PublishEventPage() {
     return isNaN(p) ? '' : p.toISOString().slice(0, 10);
   };
 
-  // Normalise time → 24h HH:MM
   const to24h = (t) => {
     if (!t) return '';
     const m = String(t).trim().toUpperCase().match(/^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?$/);
@@ -112,6 +110,17 @@ export default function PublishEventPage() {
       const extracted = await res.json();
       console.log('[OCR poster raw]', extracted);
 
+      // ── NEW: reject non-event posters ──
+      if (extracted?.isEventPoster === false) {
+        setOcrError(
+          extracted.reason
+            ? `${extracted.reason} Please upload an actual event poster, or fill the form manually.`
+            : 'This does not look like an event poster. Please upload a valid event poster, or fill the form manually.'
+        );
+        setOcrStatus('error');
+        return;
+      }
+
       const pick = (...keys) => {
         for (const k of keys) {
           const v = extracted?.[k];
@@ -120,7 +129,6 @@ export default function PublishEventPage() {
         return null;
       };
 
-      // ── OPTION 1: Detect if OCR returned nothing useful ──────
       const usefulFields = [
         pick('eventName', 'event_name', 'title'),
         pick('eventDate', 'event_date'),
@@ -317,7 +325,6 @@ export default function PublishEventPage() {
               </div>
             )}
 
-            {/* ── OPTION 2: Error banner ── */}
             {ocrError && (
               <div className="mt-3 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2">
                 <p className="text-xs font-semibold text-[#A12632]">{ocrError}</p>
