@@ -17,7 +17,6 @@ const EMPTY_FORM = {
   expected_attendees: '',
   registration_link: '',
   contact_email: '',
-  activity_status: 'Upcoming',
 };
 
 const INPUT_CLS =
@@ -41,6 +40,27 @@ export default function PublishEventPage() {
   const update = (k, v) => {
     setForm(prev => ({ ...prev, [k]: v }));
     if (errors[k]) setErrors(prev => ({ ...prev, [k]: '' }));
+  };
+
+  // Normalise date strings → YYYY-MM-DD
+  const toISO = (d) => {
+    if (!d) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
+    const p = new Date(d);
+    return isNaN(p) ? '' : p.toISOString().slice(0, 10);
+  };
+
+  // Normalise time → 24h HH:MM
+  const to24h = (t) => {
+    if (!t) return '';
+    const m = String(t).trim().toUpperCase().match(/^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?$/);
+    if (!m) return '';
+    let h = Number(m[1]);
+    const min = m[2] || '00';
+    const ap = m[3];
+    if (ap === 'PM' && h < 12) h += 12;
+    if (ap === 'AM' && h === 12) h = 0;
+    return `${String(h).padStart(2, '0')}:${min}`;
   };
 
   const handlePosterUpload = async (e) => {
@@ -90,16 +110,31 @@ export default function PublishEventPage() {
         throw new Error(errBody.error || `OCR failed (${res.status})`);
       }
       const extracted = await res.json();
+      console.log('[OCR poster raw]', extracted);
+
+      const pick = (...keys) => {
+        for (const k of keys) {
+          const v = extracted?.[k];
+          if (v !== null && v !== undefined && String(v).trim() !== '') return v;
+        }
+        return null;
+      };
+
+      const attendeesRaw = pick('expectedAttendees', 'expected_attendees', 'attendees');
+      const attendeesNum = attendeesRaw ? Number(String(attendeesRaw).replace(/[^\d]/g, '')) : 0;
 
       setForm(prev => ({
         ...prev,
-        event_name: extracted.eventName || prev.event_name,
-        event_date: extracted.eventDate || prev.event_date,
-        location: extracted.venue || prev.location,
-        description: extracted.description || prev.description,
-        contact_email: extracted.contact || prev.contact_email,
-        start_time: extracted.startTime || prev.start_time,
-        end_time: extracted.endTime || prev.end_time,
+        event_name:         pick('eventName', 'event_name', 'title')       || prev.event_name,
+        category:           pick('category')                               || prev.category,
+        event_date:         toISO(pick('eventDate', 'event_date'))         || prev.event_date,
+        start_time:         to24h(pick('startTime', 'start_time'))         || prev.start_time,
+        end_time:           to24h(pick('endTime', 'end_time'))             || prev.end_time,
+        location:           pick('venue', 'location')                      || prev.location,
+        description:        pick('description', 'eventPurpose')            || prev.description,
+        contact_email:      pick('contact', 'contact_email', 'email')      || prev.contact_email,
+        expected_attendees: attendeesNum > 0 ? attendeesNum : prev.expected_attendees,
+        registration_link:  pick('registrationLink', 'registration_link')  || prev.registration_link,
       }));
       setOcrStatus('done');
     } catch (err) {
@@ -159,7 +194,7 @@ export default function PublishEventPage() {
         poster_url: posterUrl || null,
         registration_link: form.registration_link.trim() || null,
         contact_email: form.contact_email.trim() || null,
-        activity_status: form.activity_status,
+        activity_status: 'Upcoming', // hidden from UI, required by DB
       };
 
       const { error } = await supabase.from('events').insert(payload);
@@ -359,21 +394,6 @@ export default function PublishEventPage() {
                     placeholder="https://forms.gle/…"
                     className={INPUT_CLS}
                   />
-                </Field>
-              </div>
-
-              <div className="sm:col-span-2">
-                <Field label="Activity Status">
-                  <select
-                    value={form.activity_status}
-                    onChange={e => update('activity_status', e.target.value)}
-                    className={INPUT_CLS}
-                  >
-                    <option value="Upcoming">Upcoming</option>
-                    <option value="Ongoing">Ongoing</option>
-                    <option value="Past">Past</option>
-                    <option value="Cancelled">Cancelled</option>
-                  </select>
                 </Field>
               </div>
             </div>
