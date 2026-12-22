@@ -172,16 +172,18 @@ export default function PublishEventPage() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error('Not signed in');
 
-      const { data: profile } = await supabase
-        .from('profiles')
+      // Look up the club by representative_id (not profiles.club_id)
+      const { data: club, error: clubErr } = await supabase
+        .from('clubs')
         .select('club_id')
-        .eq('profile_id', user.id)
+        .eq('representative_id', user.id)
         .maybeSingle();
 
-      if (!profile?.club_id) throw new Error('Your account is not linked to a club.');
+      if (clubErr) throw clubErr;
+      if (!club?.club_id) throw new Error('Your account is not linked to a club.');
 
       const payload = {
-        club_id: profile.club_id,
+        club_id: club.club_id,
         created_by: user.id,
         event_name: form.event_name.trim(),
         description: form.description.trim(),
@@ -194,7 +196,7 @@ export default function PublishEventPage() {
         poster_url: posterUrl || null,
         registration_link: form.registration_link.trim() || null,
         contact_email: form.contact_email.trim() || null,
-        activity_status: 'Upcoming', // hidden from UI, required by DB
+        activity_status: 'Upcoming',
       };
 
       const { error } = await supabase.from('events').insert(payload);
