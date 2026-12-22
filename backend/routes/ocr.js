@@ -80,6 +80,7 @@ Rules:
 - Use null when a field is not present. Do not invent values.`;
 
 // ── Prompt 2: Event Poster ───────────────────────────────────────────
+// ── Prompt 2: Event Poster ───────────────────────────────────────────
 const EVENT_POSTER_PROMPT = `Extract these fields from this event poster. Return ONLY valid JSON:
 {
   "eventName": "string or null",
@@ -100,13 +101,13 @@ Rules:
 - eventDate: convert any date format (e.g. "12 Dec 2026", "12/12/2026") to YYYY-MM-DD. null if unclear.
 - startTime / endTime: 24-hour HH:MM (e.g. "09:00", "12:00"). If poster says "9:00 AM – 12:00 PM", return startTime "09:00", endTime "12:00". null if unclear.
 - venue: venue/location name only (no full address). e.g. "Seminar Hall, SUB".
-- category: categories/tags listed on the poster as one string separated by commas, e.g. "Workshop, Talk, Competition".
-- description: 1–2 sentence English summary of the event from the poster text (max ~250 chars).
+- category: if the poster prints categories/tags, return them as one string separated by commas (e.g. "Workshop, Talk, Competition"). If NOT printed, INFER 1–3 short categories from the event title/description (e.g. "AI in Industry" + talk/workshop → "Technology, Talk, Workshop"). Do not leave it empty if you can infer.
+- description: 1–2 sentence English summary of the event from the poster text (max ~250 chars). Strip filler like "Describe your event here...".
 - organizer: club/organizer name printed on poster.
-- contact: email or phone if printed on the poster. null if none.
-- expectedAttendees: integer. If poster says "≈ 50" or "= 50", return 50.
-- registrationLink: full URL printed on the poster (e.g. "https://forms.gle/abc123xyz"). null if none.
-- Use null when a field is not present. Do not invent values.`;
+- contact: email or phone printed on the poster. null if none.
+- expectedAttendees: integer. If poster says "≈ 50" or "= 50", return 50. null if none.
+- registrationLink: full URL printed on the poster (e.g. "https://forms.gle/abc123xyz"). If no URL is printed but there is a QR code, return null.
+- Use null when a field is not present. Do not invent values except for category inference.`;
 
 function parseExtracted(result) {
   const raw = result.response.text().trim()
