@@ -29,6 +29,9 @@ import BookingHistory from './pages/BookingHistory';
 import PaymentDetailsPage from './pages/PaymentDetailsPage';
 import PaymentHistoryPage from './pages/MPPTransactionHistory';
 import BookingDetailsPage from './pages/BookingDetailsPage';
+import PublishEventPage from './pages/PublishEventPage';
+import PublishedEventsListPage from './pages/PublishedEventsListPage';
+import EditEventPage from './pages/EditEventPage';
 
 // Role-aware /faq redirect: students → /student-faq, club reps → /club-faq
 function FAQRedirect() {
@@ -109,6 +112,9 @@ function App() {
         <Route element={<ProtectedRoute allowedRoles={['club_representative']} />}>
           <Route path="/club-dashboard" element={<ClubDashboard />} />
           <Route path="/club-faq" element={<ClubFAQPage />} />
+          <Route path="/club/events" element={<PublishedEventsListPage />} />
+          <Route path="/club/events/new" element={<PublishEventPage />} />
+          <Route path="/club/events/:eventId/edit" element={<EditEventPage />} />
         </Route>
 
         {/* MPP ADMIN ROUTES ONLY */}

@@ -1,16 +1,19 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
 import ProfileModal from '../components/ProfileModal';
 import TopNavbar from '../components/TopNavbar';
 import FloatingChatButton from '../components/FloatingChatButton';
 
 export default function ClubDashboard() {
+  const navigate = useNavigate();
   const [bookings, setBookings] = useState([]);
+  const [eventsCount, setEventsCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
 
   useEffect(() => {
-    const fetchClubBookings = async () => {
+    const fetchClubData = async () => {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
 
@@ -26,22 +29,25 @@ export default function ClubDashboard() {
         return;
       }
 
-      const { data: bookingsData, error: bookingsError } = await supabase
-        .from('bookings')
-        .select(`
-          *,
-          venues (venue_name)
-        `)
-        .eq('club_id', clubData.club_id)
-        .order('submitted_at', { ascending: false });
+      const [bookingsRes, eventsRes] = await Promise.all([
+        supabase
+          .from('bookings')
+          .select(`*, venues (venue_name)`)
+          .eq('club_id', clubData.club_id)
+          .order('submitted_at', { ascending: false }),
+        supabase
+          .from('events')
+          .select('event_id', { count: 'exact', head: true })
+          .eq('club_id', clubData.club_id),
+      ]);
 
-      if (!bookingsError) {
-        setBookings(bookingsData || []);
-      }
+      if (!bookingsRes.error) setBookings(bookingsRes.data || []);
+      if (!eventsRes.error) setEventsCount(eventsRes.count || 0);
+
       setLoading(false);
     };
 
-    fetchClubBookings();
+    fetchClubData();
   }, []);
 
   const formatDateTime = (start, end) => {
@@ -96,16 +102,28 @@ export default function ClubDashboard() {
           </div>
           <div className="bg-white p-5 rounded-xl border border-[#E3DEE0] shadow-sm">
             <p className="text-[#6B6468] text-xs font-semibold mb-2">Published Events</p>
-            <p className="text-[#7A1F3D] text-[28px] font-bold">0</p>
+            <p className="text-[#7A1F3D] text-[28px] font-bold">{loading ? '...' : eventsCount}</p>
           </div>
         </div>
 
         <div className="flex flex-wrap gap-4 mb-8">
-          <button onClick={() => window.location.href='/venues'} className="bg-[#7A1F3D] text-white text-[13px] font-semibold w-full sm:w-[180px] py-3 rounded-lg hover:bg-[#5c162d] transition-colors cursor-pointer">
+          <button
+            onClick={() => navigate('/venues')}
+            className="bg-[#7A1F3D] text-white text-[13px] font-semibold w-full sm:w-[180px] py-3 rounded-lg hover:bg-[#5c162d] transition-colors cursor-pointer"
+          >
             Book Venue
           </button>
-          <button className="bg-[#F2B705] text-[#1F1A1C] text-[13px] font-semibold w-full sm:w-[180px] py-3 rounded-lg hover:bg-yellow-600 transition-colors cursor-pointer">
+          <button
+            onClick={() => navigate('/club/events/new')}
+            className="bg-[#F2B705] text-[#1F1A1C] text-[13px] font-semibold w-full sm:w-[180px] py-3 rounded-lg hover:bg-yellow-600 transition-colors cursor-pointer"
+          >
             Publish Event
+          </button>
+          <button
+            onClick={() => navigate('/club/events')}
+            className="bg-white border border-[#7A1F3D] text-[#7A1F3D] text-[13px] font-semibold w-full sm:w-[180px] py-3 rounded-lg hover:bg-[#FAF3F6] transition-colors cursor-pointer"
+          >
+            My Published Events
           </button>
         </div>
 
