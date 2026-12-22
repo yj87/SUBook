@@ -20,6 +20,9 @@ const EMPTY_FORM = {
   activity_status: 'Upcoming',
 };
 
+const INPUT_CLS =
+  'w-full h-10 rounded-lg border border-[#E3DEE0] bg-white px-3 text-[13px] text-[#1F1A1C] outline-none transition-colors focus:border-[#7A1F3D]';
+
 export default function PublishEventPage() {
   const navigate = useNavigate();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
@@ -28,7 +31,6 @@ export default function PublishEventPage() {
 
   const [form, setForm] = useState(EMPTY_FORM);
 
-  // Poster + OCR
   const fileRef = useRef(null);
   const [posterFile, setPosterFile] = useState(null);
   const [posterPreview, setPosterPreview] = useState('');
@@ -41,7 +43,6 @@ export default function PublishEventPage() {
     if (errors[k]) setErrors(prev => ({ ...prev, [k]: '' }));
   };
 
-  // ── Poster upload + OCR ───────────────────────────────────────────
   const handlePosterUpload = async (e) => {
     setOcrError('');
     const file = e.target.files?.[0];
@@ -107,7 +108,6 @@ export default function PublishEventPage() {
     }
   };
 
-  // ── Validation ────────────────────────────────────────────────────
   const validate = () => {
     const e = {};
     if (!form.event_name.trim()) e.event_name = 'Required';
@@ -129,7 +129,6 @@ export default function PublishEventPage() {
     return Object.keys(e).length === 0;
   };
 
-  // ── Save & publish ────────────────────────────────────────────────
   const handlePublish = async () => {
     if (!validate()) return;
 
@@ -271,7 +270,7 @@ export default function PublishEventPage() {
                   value={form.event_name}
                   onChange={e => update('event_name', e.target.value)}
                   placeholder="e.g. Tech Talk: AI in Industry"
-                  className="input"
+                  className={INPUT_CLS}
                 />
               </Field>
 
@@ -280,7 +279,7 @@ export default function PublishEventPage() {
                   value={form.category}
                   onChange={e => update('category', e.target.value)}
                   placeholder="e.g. Workshop, Talk, Competition"
-                  className="input"
+                  className={INPUT_CLS}
                 />
               </Field>
 
@@ -289,7 +288,7 @@ export default function PublishEventPage() {
                   type="date"
                   value={form.event_date}
                   onChange={e => update('event_date', e.target.value)}
-                  className="input"
+                  className={INPUT_CLS}
                 />
               </Field>
 
@@ -298,7 +297,7 @@ export default function PublishEventPage() {
                   type="time"
                   value={form.start_time}
                   onChange={e => update('start_time', e.target.value)}
-                  className="input"
+                  className={INPUT_CLS}
                 />
               </Field>
 
@@ -307,7 +306,7 @@ export default function PublishEventPage() {
                   type="time"
                   value={form.end_time}
                   onChange={e => update('end_time', e.target.value)}
-                  className="input"
+                  className={INPUT_CLS}
                 />
               </Field>
 
@@ -316,7 +315,7 @@ export default function PublishEventPage() {
                   value={form.location}
                   onChange={e => update('location', e.target.value)}
                   placeholder="e.g. Seminar Hall, SUB"
-                  className="input"
+                  className={INPUT_CLS}
                 />
               </Field>
 
@@ -325,7 +324,7 @@ export default function PublishEventPage() {
                   value={form.contact_email}
                   onChange={e => update('contact_email', e.target.value)}
                   placeholder="club@utm.my"
-                  className="input"
+                  className={INPUT_CLS}
                 />
               </Field>
 
@@ -336,7 +335,7 @@ export default function PublishEventPage() {
                   value={form.expected_attendees}
                   onChange={e => update('expected_attendees', e.target.value)}
                   placeholder="e.g. 50"
-                  className="input"
+                  className={INPUT_CLS}
                 />
               </Field>
 
@@ -347,7 +346,7 @@ export default function PublishEventPage() {
                     value={form.description}
                     onChange={e => update('description', e.target.value)}
                     placeholder="Describe your event…"
-                    className="input resize-none"
+                    className="w-full rounded-lg border border-[#E3DEE0] bg-white px-3 py-2 text-[13px] text-[#1F1A1C] outline-none transition-colors focus:border-[#7A1F3D] resize-none"
                   />
                 </Field>
               </div>
@@ -358,7 +357,7 @@ export default function PublishEventPage() {
                     value={form.registration_link}
                     onChange={e => update('registration_link', e.target.value)}
                     placeholder="https://forms.gle/…"
-                    className="input"
+                    className={INPUT_CLS}
                   />
                 </Field>
               </div>
@@ -368,7 +367,7 @@ export default function PublishEventPage() {
                   <select
                     value={form.activity_status}
                     onChange={e => update('activity_status', e.target.value)}
-                    className="input"
+                    className={INPUT_CLS}
                   >
                     <option value="Upcoming">Upcoming</option>
                     <option value="Ongoing">Ongoing</option>
