@@ -83,23 +83,29 @@ Rules:
 const EVENT_POSTER_PROMPT = `Extract these fields from this event poster. Return ONLY valid JSON:
 {
   "eventName": "string or null",
+  "category": "string or null",
   "eventDate": "YYYY-MM-DD or null",
   "startTime": "HH:MM or null",
   "endTime": "HH:MM or null",
   "venue": "string or null",
   "description": "string or null",
   "organizer": "string or null",
-  "contact": "string or null"
+  "contact": "string or null",
+  "expectedAttendees": number or null,
+  "registrationLink": "string or null"
 }
 
 Rules:
 - LANGUAGE: Detect the language of the poster. If Malay, translate values to English. If English, return as-is.
-- eventDate: convert any date format (e.g. "12 Nov 2026") to YYYY-MM-DD. null if unclear.
-- startTime / endTime: 24-hour HH:MM (e.g. "14:00", "16:00"). If the poster says "2:00 PM – 4:00 PM", return startTime "14:00", endTime "16:00". null if unclear.
-- venue: venue/location name only (no full address).
-- description: 1–2 sentence English summary of the event (max ~200 chars). If poster text is Malay, translate to English.
-- organizer: club/organizer name.
+- eventDate: convert any date format (e.g. "12 Dec 2026", "12/12/2026") to YYYY-MM-DD. null if unclear.
+- startTime / endTime: 24-hour HH:MM (e.g. "09:00", "12:00"). If poster says "9:00 AM – 12:00 PM", return startTime "09:00", endTime "12:00". null if unclear.
+- venue: venue/location name only (no full address). e.g. "Seminar Hall, SUB".
+- category: categories/tags listed on the poster as one string separated by commas, e.g. "Workshop, Talk, Competition".
+- description: 1–2 sentence English summary of the event from the poster text (max ~250 chars).
+- organizer: club/organizer name printed on poster.
 - contact: email or phone if printed on the poster. null if none.
+- expectedAttendees: integer. If poster says "≈ 50" or "= 50", return 50.
+- registrationLink: full URL printed on the poster (e.g. "https://forms.gle/abc123xyz"). null if none.
 - Use null when a field is not present. Do not invent values.`;
 
 function parseExtracted(result) {
