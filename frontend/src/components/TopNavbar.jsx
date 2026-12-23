@@ -49,38 +49,38 @@ export default function TopNavbar({ role, onProfileOpen }) {
     }
   }, []);
 
-useEffect(() => {
-  let channel = null;
-  let cancelled = false;
+  useEffect(() => {
+    let channel = null;
+    let cancelled = false;
 
-  (async () => {
-    await loadNotifications();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user || cancelled) return;
+    (async () => {
+      await loadNotifications();
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user || cancelled) return;
 
-    channel = supabase
-      .channel(`topnav-notifications-${user.id}-${Math.random().toString(36).slice(2)}`)
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'notifications', filter: `profile_id=eq.${user.id}` },
-        () => loadNotifications()
-      )
-      .on(
-        'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'notifications', filter: `profile_id=eq.${user.id}` },
-        () => loadNotifications()
-      )
-      .subscribe();
-  })();
+      channel = supabase
+        .channel(`topnav-notifications-${user.id}-${Math.random().toString(36).slice(2)}`)
+        .on(
+          'postgres_changes',
+          { event: 'INSERT', schema: 'public', table: 'notifications', filter: `profile_id=eq.${user.id}` },
+          () => loadNotifications()
+        )
+        .on(
+          'postgres_changes',
+          { event: 'UPDATE', schema: 'public', table: 'notifications', filter: `profile_id=eq.${user.id}` },
+          () => loadNotifications()
+        )
+        .subscribe();
+    })();
 
-  return () => {
-    cancelled = true;
-    if (channel) {
-      supabase.removeChannel(channel);
-      channel = null;
-    }
-  };
-}, [loadNotifications]);
+    return () => {
+      cancelled = true;
+      if (channel) {
+        supabase.removeChannel(channel);
+        channel = null;
+      }
+    };
+  }, [loadNotifications]);
 
   useEffect(() => {
     const handler = () => loadNotifications();
@@ -90,20 +90,20 @@ useEffect(() => {
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
-const handleOpenNotification = async (n) => {
-  if (!n.is_read) {
-    setNotifications((prev) =>
-      prev.map((x) => (x.notification_id === n.notification_id ? { ...x, is_read: true } : x))
-    );
-    await supabase
-      .from('notifications')
-      .update({ is_read: true })
-      .eq('notification_id', n.notification_id);
-    window.dispatchEvent(new CustomEvent('notifications:changed'));
-  }
-  setActiveDropdown(null);
-  navigate(`/notifications?open=${n.notification_id}`);
-};
+  const handleOpenNotification = async (n) => {
+    if (!n.is_read) {
+      setNotifications((prev) =>
+        prev.map((x) => (x.notification_id === n.notification_id ? { ...x, is_read: true } : x))
+      );
+      await supabase
+        .from('notifications')
+        .update({ is_read: true })
+        .eq('notification_id', n.notification_id);
+      window.dispatchEvent(new CustomEvent('notifications:changed'));
+    }
+    setActiveDropdown(null);
+    navigate(`/notifications?open=${n.notification_id}`);
+  };
 
   const markAllRead = async () => {
     const unreadIds = notifications.filter((n) => !n.is_read).map((n) => n.notification_id);
@@ -202,8 +202,8 @@ const handleOpenNotification = async (n) => {
                 <button
                   onClick={() => { navigate('/booking-history'); setActiveDropdown(null); }}
                   className={`text-left px-4 py-3 hover:bg-[#FAF3F6] text-sm font-semibold cursor-pointer ${
-                  location.pathname.startsWith('/booking-history') ? 'text-[#7A1F3D]' : 'text-[#1F1A1C]'
-                }`}
+                    location.pathname.startsWith('/booking-history') ? 'text-[#7A1F3D]' : 'text-[#1F1A1C]'
+                  }`}
                 >
                   Booking History
                 </button>
@@ -223,6 +223,7 @@ const handleOpenNotification = async (n) => {
             </button>
             {activeDropdown === 'events' && (
               <div className="absolute top-14 left-0 w-56 bg-white border border-[#E3DEE0] rounded-lg shadow-lg py-1 flex flex-col">
+                {/* Browse Events — Student only */}
                 {isStudent && (
                   <button
                     onClick={() => { navigate('/events'); setActiveDropdown(null); }}
@@ -231,6 +232,8 @@ const handleOpenNotification = async (n) => {
                     Browse Events
                   </button>
                 )}
+
+                {/* Club Rep only — Publish + My Published Events (NO Browse Events) */}
                 {isClub && (
                   <>
                     <button
@@ -250,12 +253,6 @@ const handleOpenNotification = async (n) => {
                       }`}
                     >
                       My Published Events
-                    </button>
-                    <button
-                      onClick={() => { navigate('/events'); setActiveDropdown(null); }}
-                      className="text-left px-4 py-3 hover:bg-[#FAF3F6] text-sm font-semibold text-[#1F1A1C] cursor-pointer"
-                    >
-                      Browse Events
                     </button>
                   </>
                 )}
@@ -418,6 +415,8 @@ const handleOpenNotification = async (n) => {
 
           <div className="px-6 py-2 border-b border-gray-100">
             <p className="text-xs text-gray-400 font-bold uppercase mb-1">Events</p>
+
+            {/* Student only */}
             {isStudent && (
               <button
                 onClick={() => { setIsMobileMenuOpen(false); navigate('/events'); }}
@@ -426,6 +425,8 @@ const handleOpenNotification = async (n) => {
                 Browse Events
               </button>
             )}
+
+            {/* Club Rep only — NO Browse Events */}
             {isClub && (
               <>
                 <button
@@ -439,12 +440,6 @@ const handleOpenNotification = async (n) => {
                   className="block w-full text-left py-1 text-[13px] font-semibold text-[#1F1A1C] cursor-pointer"
                 >
                   My Published Events
-                </button>
-                <button
-                  onClick={() => { setIsMobileMenuOpen(false); navigate('/events'); }}
-                  className="block w-full text-left py-1 text-[13px] font-semibold text-[#1F1A1C] cursor-pointer"
-                >
-                  Browse Events
                 </button>
               </>
             )}
