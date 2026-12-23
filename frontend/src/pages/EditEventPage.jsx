@@ -8,7 +8,7 @@ const API = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
 const ALLOWED_CATEGORIES = [
   'Leadership', 'Award', 'Career', 'Academic', 'Volunteer',
-  'Cultural', 'Entrepreneurship', 'Sport', 'Innovation',
+  'Cultural', 'Sustainability', 'Entrepreneurship', 'Sport', 'Donation', 'Innovation'
 ];
 
 const INPUT_CLS =

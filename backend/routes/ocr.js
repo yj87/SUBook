@@ -125,7 +125,7 @@ STRICT EXTRACTION RULES:
 
 CATEGORY RULE (VERY IMPORTANT):
 - The category field MUST be exactly ONE string from this fixed list:
-  ["Leadership", "Award", "Career", "Academic", "Volunteer", "Cultural", "Entrepreneurship", "Sport", "Innovation"].
+  ["Leadership", "Award", "Career", "Academic", "Volunteer", "Cultural", "Sustainability", "Entrepreneurship", "Sport", "Donation", "Innovation"].
 - Choose the SINGLE most relevant category based on the poster's title, description, and theme.
 - IGNORE any category/tag printed on the poster that is NOT in the list above.
 - Return ONLY ONE string, not a comma-separated list.

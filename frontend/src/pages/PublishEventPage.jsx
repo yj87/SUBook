@@ -7,8 +7,8 @@ import ProfileModal from '../components/ProfileModal';
 const API = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
 const ALLOWED_CATEGORIES = [
-  'Leadership', 'Award', 'Career', 'Academic', 'Volunteer',
-  'Cultural', 'Entrepreneurship', 'Sport', 'Innovation',
+  'Leadership', 'Award', 'Career', 'Academic', 'Volunteer', 'Donation',
+  'Cultural', 'Sustainability', 'Entrepreneurship', 'Sport', 'Innovation',
 ];
 
 const EMPTY_FORM = {
