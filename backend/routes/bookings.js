@@ -748,6 +748,48 @@ router.post(
     }
 
     try {
+      const { data: row, error: fetchErr } = await supabase
+        .from('bookings')
+        .select('booking_id, status, booking_type, start_time, end_time')
+        .eq('booking_id', bookingId)
+        .maybeSingle();
+
+      if (fetchErr) throw fetchErr;
+
+      if (!row) {
+        return res.status(404).json({
+          success: false,
+          error: 'Booking not found',
+        });
+      }
+
+      if (row.status !== 'pending_approval') {
+        return res.status(409).json({
+          success: false,
+          error: `Booking is "${row.status}", not pending approval`,
+        });
+      }
+
+      const cutoff =
+        row.booking_type === 'daily'
+          ? new Date(row.end_time)
+          : new Date(row.start_time);
+
+      if (!Number.isFinite(cutoff.getTime()) || cutoff.getTime() <= Date.now()) {
+        return res.status(400).json({
+          success: false,
+          error: 'This booking date has already passed and can no longer be approved.',
+        });
+      }
+    } catch (guardErr) {
+      console.error('Approve pre-check error:', guardErr);
+      return res.status(500).json({
+        success: false,
+        error: 'Unable to verify booking before approval',
+      });
+    }
+
+    try {
       // ⬇️ THE FIX: use user-scoped client so auth.uid() resolves
       const userScoped = userScopedClient(token);
 
