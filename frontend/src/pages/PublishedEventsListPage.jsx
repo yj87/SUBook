@@ -11,7 +11,7 @@ const STATUS_STYLES = {
   Cancelled: { bg: '#FADADD', text: '#A12632' },
 };
 
-const FILTERS = ['All Events', 'Upcoming', 'Ongoing', 'Completed', 'Cancelled'];
+const FILTERS = ['All Events', 'Upcoming', 'Ongoing', 'Past', 'Cancelled'];
 
 export default function PublishedEventsListPage() {
   const navigate = useNavigate();
@@ -51,9 +51,6 @@ export default function PublishedEventsListPage() {
       // Hide Cancelled from "All Events"
       return events.filter(e => e.activity_status !== 'Cancelled');
     }
-    if (filter === 'Completed') {
-      return events.filter(e => e.activity_status === 'Past');
-    }
     return events.filter(e => e.activity_status === filter);
   }, [events, filter]);
 
@@ -66,8 +63,6 @@ export default function PublishedEventsListPage() {
       });
       if (rpcErr) throw rpcErr;
 
-      // Update local state to mark as Cancelled so it disappears from All/Upcoming/etc.
-      // and appears under the Cancelled filter.
       setEvents(prev =>
         prev.map(ev =>
           ev.event_id === confirmCancelEvent.event_id
@@ -156,7 +151,7 @@ export default function PublishedEventsListPage() {
                       key={ev.event_id}
                       className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden flex flex-col h-full"
                     >
-                      <div className="w-full h-[140px] bg-[#F0EBED] flex items-center justify-center shrink-0 relative">
+                      <div className="w-full h-[140px] bg-[#F0EBED] flex items-center justify-center shrink-0">
                         {ev.poster_url ? (
                           <img
                             src={ev.poster_url}
@@ -183,7 +178,7 @@ export default function PublishedEventsListPage() {
                               className="shrink-0 rounded-lg px-2.5 py-1 text-[10px] font-semibold"
                               style={{ backgroundColor: badge.bg, color: badge.text }}
                             >
-                              {ev.activity_status === 'Past' ? 'Completed' : ev.activity_status}
+                              {ev.activity_status}
                             </span>
                           </div>
                           <p className="mt-1 text-xs text-[#6B6468] truncate">
