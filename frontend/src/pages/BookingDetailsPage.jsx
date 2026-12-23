@@ -616,15 +616,15 @@ export default function BookingDetailsPage() {
                 const body = encodeURIComponent(
                   `Dear MPP,\n\n` +
                   `I would like to request a refund of my venue booking deposit. The event has concluded and the venue was left in good condition.\n\n` +
-                  `Booking Reference  : ${bookingRef}\n` +
-                  `Venue              : ${venueName}\n` +
-                  `Event Date         : ${dateStr}\n` +
-                  `Transaction Ref    : ${payment?.transaction_reference || '—'}\n` +
-                  `Refundable Deposit : RM${deposit.toFixed(2)}\n\n` +
+                  `Booking Reference:\t${bookingRef}\n` +
+                  `Venue:\t${venueName}\n` +
+                  `Event Date:\t${dateStr}\n` +
+                  `Transaction Ref:\t${payment?.transaction_reference || '—'}\n` +
+                  `Refundable Deposit:\tRM${deposit.toFixed(2)}\n\n` +
                   `Applicant:\n` +
-                  `${booking.profiles?.full_name || 'N/A'}\n` +
-                  `${booking.profiles?.matric_no || 'N/A'}\n` +
-                  `${booking.profiles?.phone_no || 'N/A'}\n\n` +
+                  `Name:\t${booking.profiles?.full_name || 'N/A'}\n` +
+                  `Matric No:\t${booking.profiles?.matric_no || 'N/A'}\n` +
+                  `Phone:\t${booking.profiles?.phone_no || 'N/A'}\n\n` +
                   `Thank you.`
                 );
 

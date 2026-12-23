@@ -31,6 +31,8 @@ const STATUS_FILTERS = [
   { value: 'approved_awaiting_payment', label: 'Awaiting Payment' },
   { value: 'payment_submitted',         label: 'Payment Submitted' },
   { value: 'confirmed',                 label: 'Confirmed' },
+  { value: 'refund_pending',            label: 'Refund Pending' },   // derived filter
+  { value: 'refunded',                  label: 'Refunded' },
   { value: 'rejected',                  label: 'Rejected' },
   { value: 'expired',                   label: 'Expired' },
 ];
@@ -68,6 +70,7 @@ export default function BookingHistory() {
             event_name, purpose, start_time, end_time,
             expected_attendees, status,
             quoted_rate, quoted_deposit, submitted_at,
+            payment_exempt,
             venues ( venue_name )
           `)
           .eq('profile_id', user.id)
@@ -98,10 +101,25 @@ export default function BookingHistory() {
     (b) => b.status === 'approved_awaiting_payment'
   ).length;
 
+  const isPaymentFree = (b) =>
+    b.payment_exempt === true ||
+    (Number(b.quoted_rate || 0) === 0 && Number(b.quoted_deposit || 0) === 0);
+
+  const isEventEnded = (b) =>
+    !!b.end_time && new Date(b.end_time).getTime() < Date.now();
+
+  const hasRefundPending = (b) =>
+    b.status === 'confirmed' && isEventEnded(b) && !isPaymentFree(b);
+
   const filteredBookings = useMemo(() => {
   const q = searchQuery.trim().toLowerCase();
   const filtered = bookings.filter((booking) => {
-    const matchesStatus = statusFilter === 'all' || booking.status === statusFilter;
+    const matchesStatus =
+      statusFilter === 'all'
+        ? true
+        : statusFilter === 'refund_pending'
+          ? hasRefundPending(booking) && Number(booking.quoted_deposit) > 0
+          : booking.status === statusFilter;
     const matchesSearch =
       !q ||
       (booking.booking_ref || '').toLowerCase().includes(q) ||
@@ -112,10 +130,20 @@ export default function BookingHistory() {
   });
 
   return [...filtered].sort((a, b) => {
-    const aAwaiting = a.status === 'approved_awaiting_payment' ? 1 : 0;
-    const bAwaiting = b.status === 'approved_awaiting_payment' ? 1 : 0;
-    return bAwaiting - aAwaiting;
-  });
+  const pinRank = (bk) => {
+    if (bk.status === 'approved_awaiting_payment') return 0;
+    if (hasRefundPending(bk) && Number(bk.quoted_deposit) > 0) return 1;
+    return 2;
+  };
+
+  const rankDiff = pinRank(a) - pinRank(b);
+  if (rankDiff !== 0) return rankDiff;
+
+  // newest status update first
+  const aTime = new Date(a.updated_at || a.submitted_at || 0).getTime();
+  const bTime = new Date(b.updated_at || b.submitted_at || 0).getTime();
+  return bTime - aTime;
+});
 }, [bookings, searchQuery, statusFilter]);
 
   const hasActiveFilters = statusFilter !== 'all' || searchQuery.trim() !== '';
@@ -375,6 +403,12 @@ export default function BookingHistory() {
                           >
                             {status.label}
                           </span>
+
+                          {hasRefundPending(booking) && Number(booking.quoted_deposit) > 0 && (
+                            <p className="mt-1 text-[11px] text-[#8A6D00]">
+                              Deposit RM{Number(booking.quoted_deposit).toFixed(2)} — contact MPP to refund
+                            </p>
+                          )}
                         </td>
                         <td className="px-6 py-4">
                           <button

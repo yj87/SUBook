@@ -421,12 +421,24 @@ export default function MPPPendingRequests() {
     }
   };
 
+  const selectedCutoff =
+  selectedRequest?.booking_type === 'daily'
+    ? (selectedRequest?.end_time   ? new Date(selectedRequest.end_time)   : null)
+    : (selectedRequest?.start_time ? new Date(selectedRequest.start_time) : null);
+
+  const isPastBooking = !!selectedCutoff && selectedCutoff.getTime() <= Date.now();
+
   // ── Approve / Reject ──────────────────────────────────────────────
-const handleApprove = async () => {
-  if (BLOCK_APPROVE_WITHOUT_VERIFICATION && !getVerification(selectedRequest)) {
-    alert('Please save an OCR verification before approving.');
-    return;
-  }
+  const handleApprove = async () => {
+    if (isPastBooking) {
+      showToast('This booking date has already passed and cannot be approved.', 'error');
+      return;
+    }
+
+    if (BLOCK_APPROVE_WITHOUT_VERIFICATION && !getVerification(selectedRequest)) {
+      alert('Please save an OCR verification before approving.');
+      return;
+    }
 
   setIsProcessing(true);
 
@@ -614,8 +626,10 @@ const handleSendReminder = async () => {
     });
 
   const uniqueVenues = ['All', ...new Set(requests.map(r => r.venues?.venue_name).filter(Boolean))];
+
   const totalAmount =
-    Number(selectedRequest?.quoted_rate || 0) + Number(selectedRequest?.quoted_deposit || 0);
+    Number(selectedRequest?.quoted_rate || 0) +
+    Number(selectedRequest?.quoted_deposit || 0);
 
   const suggestedStatus = (() => {
     if (!effectiveOcr) return '';
@@ -815,6 +829,13 @@ const handleSendReminder = async () => {
                     {selectedRequest.status === AWAITING_PAYMENT && 'Approved – Awaiting Payment'}
                     {selectedRequest.status === PAYMENT_SUBMITTED && 'Payment Submitted'}
                   </div>
+
+                  {selectedRequest.status === PENDING && isPastBooking && (
+                    <div className="mt-3 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs text-[#A12632]">
+                      <strong>⚠ Booking date has already passed.</strong>{' '}
+                      Approval is not allowed — you can only reject this booking to clear it.
+                    </div>
+                  )}
 
                   {/* OCR label — ONLY when a verification exists in the DB */}
                   {savedVerification && (
