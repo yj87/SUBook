@@ -72,8 +72,8 @@ export default function PublishEventPage() {
 
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [showCancelModal, setShowCancelModal] = useState(false);
   const [loading, setLoading] = useState(isEditMode);
   const [errors, setErrors] = useState({});
 
@@ -303,19 +303,19 @@ export default function PublishEventPage() {
     }
   };
 
-  const handleDelete = async () => {
-    setDeleting(true);
+  const handleCancelEvent = async () => {
+    setCancelling(true);
     try {
-      const { error } = await supabase.rpc('delete_club_event', {
+      const { error } = await supabase.rpc('cancel_club_event', {
         p_event_id: eventId,
       });
       if (error) throw error;
       navigate('/club/events');
     } catch (err) {
-      alert('Failed to delete event: ' + err.message);
+      alert('Failed to cancel event: ' + err.message);
     } finally {
-      setDeleting(false);
-      setShowDeleteModal(false);
+      setCancelling(false);
+      setShowCancelModal(false);
     }
   };
 
@@ -568,7 +568,7 @@ export default function PublishEventPage() {
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <button
                 onClick={handleSubmit}
-                disabled={saving || deleting}
+                disabled={saving || cancelling}
                 className="rounded-lg bg-[#7A1F3D] px-6 py-3 text-sm font-semibold text-white hover:bg-[#651830] disabled:opacity-50 cursor-pointer"
               >
                 {saving
@@ -579,11 +579,11 @@ export default function PublishEventPage() {
               {isEditMode && (
                 <button
                   type="button"
-                  onClick={() => setShowDeleteModal(true)}
-                  disabled={saving || deleting}
+                  onClick={() => setShowCancelModal(true)}
+                  disabled={saving || cancelling}
                   className="rounded-lg border border-red-300 bg-red-50 px-6 py-3 text-sm font-semibold text-[#A12632] hover:bg-red-100 disabled:opacity-50 cursor-pointer"
                 >
-                  {deleting ? 'Deleting…' : 'Delete Event'}
+                  {cancelling ? 'Cancelling…' : 'Cancel Event'}
                 </button>
               )}
 
@@ -595,30 +595,30 @@ export default function PublishEventPage() {
         </div>
       </main>
 
-      {/* Delete Confirmation Modal */}
-      {showDeleteModal && (
+      {/* Cancel Confirmation Modal */}
+      {showCancelModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-sm rounded-xl bg-white p-6 shadow-xl">
-            <h3 className="text-lg font-bold text-[#1F1A1C]">Delete Event?</h3>
+            <h3 className="text-lg font-bold text-[#1F1A1C]">Cancel Event?</h3>
             <p className="mt-2 text-sm text-[#6B6468]">
-              Are you sure you want to delete{' '}
+              Are you sure you want to cancel{' '}
               <strong className="text-[#1F1A1C]">{form.event_name || 'this event'}</strong>?
-              This action cannot be undone.
+              It will be marked as Cancelled and hidden from your published events list.
             </p>
             <div className="mt-6 flex justify-end gap-3">
               <button
-                onClick={() => setShowDeleteModal(false)}
-                disabled={deleting}
+                onClick={() => setShowCancelModal(false)}
+                disabled={cancelling}
                 className="rounded-lg border border-[#E3DEE0] bg-white px-4 py-2 text-sm font-semibold text-[#1F1A1C] hover:bg-[#FAF3F6] cursor-pointer"
               >
-                Cancel
+                Keep Event
               </button>
               <button
-                onClick={handleDelete}
-                disabled={deleting}
+                onClick={handleCancelEvent}
+                disabled={cancelling}
                 className="rounded-lg bg-[#A12632] px-4 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50 cursor-pointer"
               >
-                {deleting ? 'Deleting…' : 'Delete'}
+                {cancelling ? 'Cancelling…' : 'Cancel Event'}
               </button>
             </div>
           </div>
