@@ -215,7 +215,7 @@ export default function BookingDetailsPage() {
       : isConfirmed   ? 'Paid'
       : 'Awaiting Payment';
 
-    const showRefundStep = isConfirmed && isPastBooking || status === 'refunded';
+    const showRefundStep = (isConfirmed && isPastBooking && !booking.payment_exempt) || status === 'refunded';
 
     const step6Label =
       status === 'refunded' ? 'Deposit Refunded'
@@ -607,40 +607,34 @@ export default function BookingDetailsPage() {
             )}
 
             {needsRefund && (
-              <button
-                onClick={() => {
-                  const subject = encodeURIComponent(
-                    `Deposit Refund Request — ${bookingRef}`
-                  );
+            <button
+              onClick={() => {
+                const subject = encodeURIComponent(
+                  `Deposit Refund Request — ${bookingRef}`
+                );
 
-                  const paidAtStr = payment?.payment_date
-                    ? DATETIME_FORMATTER.format(new Date(payment.payment_date))
-                    : payment?.created_at
-                      ? DATETIME_FORMATTER.format(new Date(payment.created_at))
-                      : '—';
+                const body = encodeURIComponent(
+                  `Dear MPP,\n\n` +
+                  `I would like to request a refund of my venue booking deposit. The event has concluded and the venue was left in good condition.\n\n` +
+                  `Booking Reference  : ${bookingRef}\n` +
+                  `Venue              : ${venueName}\n` +
+                  `Event Date         : ${dateStr}\n` +
+                  `Transaction Ref    : ${payment?.transaction_reference || '—'}\n` +
+                  `Refundable Deposit : RM${deposit.toFixed(2)}\n\n` +
+                  `Applicant:\n` +
+                  `${booking.profiles?.full_name || 'N/A'}\n` +
+                  `${booking.profiles?.matric_no || 'N/A'}\n` +
+                  `${booking.profiles?.phone_no || 'N/A'}\n\n` +
+                  `Thank you.`
+                );
 
-                  const body = encodeURIComponent(
-                    `Dear MPP,\n\n` +
-                    `I would like to request a refund of my venue booking deposit. The event has concluded and the venue was left in good condition.\n\n` +
-                    `Booking Reference : ${bookingRef}\n` +
-                    `Venue             : ${venueName}\n` +
-                    `Event Date        : ${dateStr}\n` +
-                    `Transaction Ref   : ${payment?.transaction_reference || '—'}\n` +
-                    `Refundable Deposit: RM${deposit.toFixed(2)}\n\n` +
-                    `Applicant:\n` +
-                    `${booking.profiles?.full_name || ''}\n` +
-                    `${booking.profiles?.matric_no || ''}\n` +
-                    `${booking.profiles?.phone_no || ''}\n\n` +
-                    `Thank you.`
-                  );
-
-                  window.location.href = `mailto:subookerror404@gmail.com?subject=${subject}&body=${body}`;
-                }}
-                className="rounded-lg bg-[#7A1F3D] px-6 py-3 text-sm font-semibold text-white hover:bg-[#651830] cursor-pointer"
-              >
-                Contact for Refund
-              </button>
-            )}
+                window.location.href = `mailto:subookerror404@gmail.com?subject=${subject}&body=${body}`;
+              }}
+              className="rounded-lg bg-[#7A1F3D] px-6 py-3 text-sm font-semibold text-white hover:bg-[#651830] cursor-pointer"
+            >
+              Contact for Refund
+            </button>
+          )}
           </div>
         )}
       </main>
