@@ -1,5 +1,5 @@
-import { useState, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useEffect, useRef } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
 import TopNavbar from '../components/TopNavbar';
 import ProfileModal from '../components/ProfileModal';
@@ -55,10 +55,33 @@ function isValidContact(v) {
   return emailRe.test(s) || phoneRe.test(s);
 }
 
+function toISO(d) {
+  if (!d) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
+  const p = new Date(d);
+  return isNaN(p) ? '' : p.toISOString().slice(0, 10);
+}
+
+function to24h(t) {
+  if (!t) return '';
+  const m = String(t).trim().toUpperCase().match(/^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?$/);
+  if (!m) return '';
+  let h = Number(m[1]);
+  const min = m[2] || '00';
+  const ap = m[3];
+  if (ap === 'PM' && h < 12) h += 12;
+  if (ap === 'AM' && h === 12) h = 0;
+  return `${String(h).padStart(2, '0')}:${min}`;
+}
+
 export default function PublishEventPage() {
   const navigate = useNavigate();
+  const { eventId } = useParams(); // present when editing
+  const isEditMode = Boolean(eventId);
+
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState(isEditMode);
   const [errors, setErrors] = useState({});
 
   const [form, setForm] = useState(EMPTY_FORM);
@@ -70,28 +93,56 @@ export default function PublishEventPage() {
   const [ocrStatus, setOcrStatus] = useState('');
   const [ocrError, setOcrError] = useState('');
 
+  // ── Load existing event when editing ────────────────────────────────
+  useEffect(() => {
+    if (!isEditMode) return;
+    let cancelled = false;
+    const fetchEvent = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('events')
+          .select('*')
+          .eq('event_id', eventId)
+          .maybeSingle();
+
+        if (error) throw error;
+        if (!data) {
+          if (!cancelled) setErrors({ _global: 'Event not found.' });
+          return;
+        }
+        if (!cancelled) {
+          setForm({
+            event_name: data.event_name || '',
+            description: data.description || '',
+            category: cleanCategory(data.category) || '',
+            event_date: toISO(data.event_date),
+            end_date: toISO(data.end_date) || toISO(data.event_date),
+            start_time: data.start_time ? String(data.start_time).slice(0, 5) : '',
+            end_time: data.end_time ? String(data.end_time).slice(0, 5) : '',
+            location: data.location || '',
+            expected_attendees: data.expected_attendees ?? '',
+            registration_link: data.registration_link || '',
+            contact_email: data.contact_email || '',
+          });
+          setPosterUrl(data.poster_url || '');
+          if (data.poster_url) {
+            setPosterPreview(data.poster_url);
+            setPosterFile({ type: 'image/*' });
+          }
+        }
+      } catch (err) {
+        if (!cancelled) setErrors({ _global: err.message });
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    fetchEvent();
+    return () => { cancelled = true; };
+  }, [eventId, isEditMode]);
+
   const update = (k, v) => {
     setForm(prev => ({ ...prev, [k]: v }));
     if (errors[k]) setErrors(prev => ({ ...prev, [k]: '' }));
-  };
-
-  const toISO = (d) => {
-    if (!d) return '';
-    if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
-    const p = new Date(d);
-    return isNaN(p) ? '' : p.toISOString().slice(0, 10);
-  };
-
-  const to24h = (t) => {
-    if (!t) return '';
-    const m = String(t).trim().toUpperCase().match(/^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?$/);
-    if (!m) return '';
-    let h = Number(m[1]);
-    const min = m[2] || '00';
-    const ap = m[3];
-    if (ap === 'PM' && h < 12) h += 12;
-    if (ap === 'AM' && h === 12) h = 0;
-    return `${String(h).padStart(2, '0')}:${min}`;
   };
 
   const handlePosterUpload = async (e) => {
@@ -141,7 +192,6 @@ export default function PublishEventPage() {
         throw new Error(errBody.error || `OCR failed (${res.status})`);
       }
       const extracted = await res.json();
-      console.log('[OCR poster raw]', extracted);
 
       if (extracted?.isEventPoster === false) {
         setOcrError(
@@ -160,29 +210,6 @@ export default function PublishEventPage() {
         }
         return null;
       };
-
-      const usefulFields = [
-        pick('eventName', 'event_name', 'title'),
-        pick('eventDate', 'event_date'),
-        pick('endDate', 'end_date'),
-        pick('startTime', 'start_time'),
-        pick('endTime', 'end_time'),
-        pick('venue', 'location'),
-        pick('description'),
-        pick('contact', 'contact_email', 'email'),
-        pick('category'),
-        pick('registrationLink', 'registration_link'),
-      ];
-
-      const foundSomething = usefulFields.some(v => v !== null);
-
-      if (!foundSomething) {
-        setOcrError(
-          'Could not read any data from this poster. Please upload a clearer image of a valid event poster, or fill the form manually.'
-        );
-        setOcrStatus('error');
-        return;
-      }
 
       const attendeesRaw = pick('expectedAttendees', 'expected_attendees', 'attendees');
       const attendeesNum = attendeesRaw ? Number(String(attendeesRaw).replace(/[^\d]/g, '')) : 0;
@@ -241,7 +268,7 @@ export default function PublishEventPage() {
     return Object.keys(e).length === 0;
   };
 
-  const handlePublish = async () => {
+  const handleSubmit = async () => {
     if (!validate()) return;
 
     setSaving(true);
@@ -265,30 +292,65 @@ export default function PublishEventPage() {
         activity_status: 'Upcoming',
       };
 
-      // Secure RPC: resolves club_id from auth.uid() inside the DB
-      // and inserts into events without exposing clubs.representative_id
-      const { error: rpcErr } = await supabase.rpc('publish_club_event', { payload });
-      if (rpcErr) throw rpcErr;
+      if (isEditMode) {
+        const { error: rpcErr } = await supabase.rpc('update_club_event', {
+          p_event_id: eventId,
+          payload,
+        });
+        if (rpcErr) throw rpcErr;
+      } else {
+        const { error: rpcErr } = await supabase.rpc('publish_club_event', { payload });
+        if (rpcErr) throw rpcErr;
+      }
 
       navigate('/club/events');
     } catch (err) {
-      alert('Failed to publish event: ' + err.message);
+      alert((isEditMode ? 'Failed to save event: ' : 'Failed to publish event: ') + err.message);
     } finally {
       setSaving(false);
     }
   };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#F6F4F5] font-inter text-[#1F1A1C]">
+        <TopNavbar role="club_representative" onProfileOpen={setIsProfileOpen} />
+        <main className="mx-auto max-w-[1280px] px-4 pb-24 pt-7 sm:px-8 md:px-[60px]">
+          <p className="text-[#6B6468]">Loading event…</p>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#F6F4F5] font-inter text-[#1F1A1C]">
       <TopNavbar role="club_representative" onProfileOpen={setIsProfileOpen} />
 
       <main className="mx-auto max-w-[1280px] px-4 pb-24 pt-7 sm:px-8 md:px-[60px]">
-        <div className="mb-6">
-          <h1 className="text-2xl font-bold sm:text-[28px]">Publish Event</h1>
-          <p className="mt-1 text-sm text-[#6B6468]">
-            Upload a poster – AI OCR fills in the details
-          </p>
+        <div className="mb-6 flex items-start justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold sm:text-[28px]">
+              {isEditMode ? 'Edit Event' : 'Publish Event'}
+            </h1>
+            <p className="mt-1 text-sm text-[#6B6468]">
+              {isEditMode
+                ? 'Update your event details'
+                : 'Upload a poster – AI OCR fills in the details'}
+            </p>
+          </div>
+          <button
+            onClick={() => navigate('/club/events')}
+            className="text-sm font-semibold text-[#7A1F3D] hover:underline cursor-pointer"
+          >
+            ← Back to Events
+          </button>
         </div>
+
+        {errors._global && (
+          <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            {errors._global}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[400px_1fr]">
           {/* LEFT: Poster + OCR */}
@@ -393,11 +455,6 @@ export default function PublishEventPage() {
                     <option key={cat} value={cat}>{cat}</option>
                   ))}
                 </select>
-                {!form.category && ocrStatus === 'done' && (
-                  <p className="mt-1 text-xs text-[#8A6D00]">
-                    AI couldn't match a category. Please pick one manually.
-                  </p>
-                )}
               </Field>
 
               <Field label="Start Date *" error={errors.event_date}>
@@ -502,11 +559,13 @@ export default function PublishEventPage() {
 
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <button
-                onClick={handlePublish}
+                onClick={handleSubmit}
                 disabled={saving}
                 className="rounded-lg bg-[#7A1F3D] px-6 py-3 text-sm font-semibold text-white hover:bg-[#651830] disabled:opacity-50 cursor-pointer"
               >
-                {saving ? 'Publishing…' : 'Preview & Publish Event'}
+                {saving
+                  ? (isEditMode ? 'Saving…' : 'Publishing…')
+                  : (isEditMode ? 'Save Changes' : 'Preview & Publish Event')}
               </button>
               <p className="text-xs text-[#6B6468]">
                 Registration and event payment are handled outside SUBook.
