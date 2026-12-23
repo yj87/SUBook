@@ -11,7 +11,7 @@ const STATUS_STYLES = {
   Cancelled: { bg: '#FADADD', text: '#A12632' },
 };
 
-const FILTERS = ['All Events', 'Upcoming', 'Ongoing', 'Completed', 'Cancelled'];
+const FILTERS = ['All Events', 'Upcoming', 'Ongoing', 'Past', 'Cancelled'];
 
 export default function PublishedEventsListPage() {
   const navigate = useNavigate();
@@ -48,11 +48,7 @@ export default function PublishedEventsListPage() {
 
   const filtered = useMemo(() => {
     if (filter === 'All Events') {
-      // Hide Cancelled from "All Events"
       return events.filter(e => e.activity_status !== 'Cancelled');
-    }
-    if (filter === 'Completed') {
-      return events.filter(e => e.activity_status === 'Past');
     }
     return events.filter(e => e.activity_status === filter);
   }, [events, filter]);
@@ -66,8 +62,6 @@ export default function PublishedEventsListPage() {
       });
       if (rpcErr) throw rpcErr;
 
-      // Update local state to mark as Cancelled so it disappears from All/Upcoming/etc.
-      // and appears under the Cancelled filter.
       setEvents(prev =>
         prev.map(ev =>
           ev.event_id === confirmCancelEvent.event_id
@@ -149,14 +143,18 @@ export default function PublishedEventsListPage() {
                     ? new Intl.DateTimeFormat('en-MY', { day: 'numeric', month: 'short', timeZone: 'Asia/Kuala_Lumpur' }).format(new Date(ev.event_date))
                     : '—';
                   const timeLabel = ev.start_time ? ev.start_time.slice(0, 5) : '—';
+
                   const isCancelled = ev.activity_status === 'Cancelled';
+                  const isPast = ev.activity_status === 'Past';
+                  const canEdit = ev.activity_status === 'Upcoming' || ev.activity_status === 'Ongoing';
+                  const canCancel = ev.activity_status === 'Upcoming';
 
                   return (
                     <div
                       key={ev.event_id}
                       className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden flex flex-col h-full"
                     >
-                      <div className="w-full h-[140px] bg-[#F0EBED] flex items-center justify-center shrink-0 relative">
+                      <div className="w-full h-[140px] bg-[#F0EBED] flex items-center justify-center shrink-0">
                         {ev.poster_url ? (
                           <img
                             src={ev.poster_url}
@@ -183,7 +181,7 @@ export default function PublishedEventsListPage() {
                               className="shrink-0 rounded-lg px-2.5 py-1 text-[10px] font-semibold"
                               style={{ backgroundColor: badge.bg, color: badge.text }}
                             >
-                              {ev.activity_status === 'Past' ? 'Completed' : ev.activity_status}
+                              {ev.activity_status}
                             </span>
                           </div>
                           <p className="mt-1 text-xs text-[#6B6468] truncate">
@@ -198,25 +196,31 @@ export default function PublishedEventsListPage() {
                             </p>
                           ) : (
                             <>
-                              <button
-                                onClick={() => navigate(`/club/events/${ev.event_id}/edit`)}
-                                className="flex-1 rounded-lg bg-[#7A1F3D] px-3 py-2 text-xs font-semibold text-white hover:bg-[#651830] cursor-pointer"
-                              >
-                                Edit
-                              </button>
+                              {canEdit && (
+                                <button
+                                  onClick={() => navigate(`/club/events/${ev.event_id}/edit`)}
+                                  className="flex-1 rounded-lg bg-[#7A1F3D] px-3 py-2 text-xs font-semibold text-white hover:bg-[#651830] cursor-pointer"
+                                >
+                                  Edit
+                                </button>
+                              )}
                               <button
                                 onClick={() => navigate(`/events/${ev.event_id}`)}
-                                className="flex-1 rounded-lg bg-[#B8B2B5] px-3 py-2 text-xs font-semibold text-black hover:bg-[#a39d9f] cursor-pointer"
+                                className={`${
+                                  isPast ? 'w-full' : 'flex-1'
+                                } rounded-lg bg-[#B8B2B5] px-3 py-2 text-xs font-semibold text-black hover:bg-[#a39d9f] cursor-pointer`}
                               >
                                 View
                               </button>
-                              <button
-                                onClick={() => setConfirmCancelEvent(ev)}
-                                disabled={cancellingId === ev.event_id}
-                                className="flex-1 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-[#A12632] hover:bg-red-100 disabled:opacity-50 cursor-pointer"
-                              >
-                                {cancellingId === ev.event_id ? '…' : 'Cancel'}
-                              </button>
+                              {canCancel && (
+                                <button
+                                  onClick={() => setConfirmCancelEvent(ev)}
+                                  disabled={cancellingId === ev.event_id}
+                                  className="flex-1 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-[#A12632] hover:bg-red-100 disabled:opacity-50 cursor-pointer"
+                                >
+                                  {cancellingId === ev.event_id ? '…' : 'Cancel'}
+                                </button>
+                              )}
                             </>
                           )}
                         </div>

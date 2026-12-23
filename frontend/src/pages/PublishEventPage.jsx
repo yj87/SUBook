@@ -76,6 +76,7 @@ export default function PublishEventPage() {
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [loading, setLoading] = useState(isEditMode);
   const [errors, setErrors] = useState({});
+  const [eventStatus, setEventStatus] = useState('Upcoming');
 
   const [form, setForm] = useState(EMPTY_FORM);
 
@@ -103,6 +104,15 @@ export default function PublishEventPage() {
           return;
         }
         if (!cancelled) {
+          const status = data.activity_status || 'Upcoming';
+          setEventStatus(status);
+
+          // Past and Cancelled events cannot be edited — redirect to View page
+          if (status === 'Past' || status === 'Cancelled') {
+            navigate(`/events/${eventId}`, { replace: true });
+            return;
+          }
+
           setForm({
             event_name: data.event_name || '',
             description: data.description || '',
@@ -130,7 +140,7 @@ export default function PublishEventPage() {
     };
     fetchEvent();
     return () => { cancelled = true; };
-  }, [eventId, isEditMode]);
+  }, [eventId, isEditMode, navigate]);
 
   const update = (k, v) => {
     setForm(prev => ({ ...prev, [k]: v }));
@@ -576,7 +586,8 @@ export default function PublishEventPage() {
                   : (isEditMode ? 'Save Changes' : 'Preview & Publish Event')}
               </button>
 
-              {isEditMode && (
+              {/* Only show Cancel Event if the event is still Upcoming */}
+              {isEditMode && eventStatus === 'Upcoming' && (
                 <button
                   type="button"
                   onClick={() => setShowCancelModal(true)}
