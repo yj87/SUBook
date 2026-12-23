@@ -29,6 +29,30 @@ const supabase =
 const CACHE = new Map();
 const CACHE_TTL = 60 * 60 * 1000;
 
+// ── Consistent date/time formatting (MYT) ─────────────────────────
+const MY_TZ = 'Asia/Kuala_Lumpur';
+const DATE_FMT = new Intl.DateTimeFormat('en-MY', {
+  day: 'numeric', month: 'short', year: 'numeric', timeZone: MY_TZ,
+});
+const TIME_FMT = new Intl.DateTimeFormat('en-MY', {
+  hour: 'numeric', minute: '2-digit', hour12: true, timeZone: MY_TZ,
+});
+
+function formatBookingWindow(startIso, endIso, bookingType) {
+  if (!startIso) return '?';
+  const start = new Date(startIso);
+  if (Number.isNaN(start.getTime())) return '?';
+
+  const dateLabel = DATE_FMT.format(start);
+  if (bookingType === 'daily') {
+    return `${dateLabel} (Whole day 08:00 – 24:00)`;
+  }
+  if (!endIso) return `${dateLabel} (${TIME_FMT.format(start)})`;
+  const end = new Date(endIso);
+  if (Number.isNaN(end.getTime())) return `${dateLabel} (${TIME_FMT.format(start)})`;
+  return `${dateLabel} (${TIME_FMT.format(start)} – ${TIME_FMT.format(end)})`;
+}
+
 // ── KNOWLEDGE BASE ────────────────────────────────────────────────
 const STATIC_KNOWLEDGE = `
 You are the SUBook AI Assistant for Universiti Teknologi Malaysia (UTM).
@@ -51,7 +75,7 @@ Go to dashboard → "Booking History". Shows venue, date, time, current status.
 - "Rejected" = view MPP reason in details.
 
 4. When do I need to pay?
-Payment required depending on venue/MPP policies. Once approved, status becomes "Approved – Awaiting Payment" with a strict 24-hour deadline. Click "Proceed to Payment". Booking confirmed only after payment verification. If unpaid in 24 hours, auto-cancelled and slot released.
+Payment required depending on venue/MPP policies. Once approved, status becomes "Approved – Awaiting Payment" with a strict 24-hour deadline. Click "Proceed to Payment" to pay via HitPay — supported methods: **DuitNow QR, Touch 'n Go (TNG), FPX Online Banking, and Credit/Debit Card**. Booking confirmed only after payment verification. If unpaid in 24 hours, auto-cancelled and slot released.
 
 5. What if I don't pay within 24 hours?
 System auto-transitions booking to "Cancelled – Unpaid". Slot instantly released back to public calendar. Automated notification sent.
@@ -92,6 +116,15 @@ Once MPP approves, status = "Approved – Awaiting Payment". 24 hours to pay via
 8. Can we book multiple venues for the same event?
 Yes. Submit separate booking requests for each venue. Select same date/timings for all so MPP can approve together without conflict.
 
+=== PAYMENT METHODS (HitPay) ===
+Payments are processed through HitPay (secure checkout). Supported payment methods:
+1. **DuitNow QR** — scan with any Malaysian banking app
+2. **Touch 'n Go (TNG) eWallet**
+3. **FPX** — Online banking (Maybank2u, CIMB Clicks, Public Bank, RHB, etc.)
+4. **Credit / Debit Card** — Visa, Mastercard
+
+All payment methods are handled on HitPay's secure page after clicking "Proceed to Payment".
+
 === BOOKING RULES & TERMS ===
 - Bookings require at least 3 calendar days advance notice.
 - Minimum 1 hour, maximum 16 hours for hourly bookings.
@@ -123,8 +156,8 @@ Response time: 2 working days. For urgent matters during office hours, use Teleg
 === LIVE DATA (DATABASE) ===
 You have access to:
 1. CURRENT VENUES (live from venues table): venue_name, capacity, is_shared.
-2. CURRENT BOOKINGS (live from bookings table): venue_name, event_name, start_time, end_time, booking_type, expected_attendees, status.
-3. USER'S RECENT BOOKINGS (the logged-in user's own bookings updated/submitted within the last 7 days).
+2. CURRENT BOOKINGS (live from bookings table): venue_name, event_name, date/time window, booking_type, expected_attendees, status.
+3. USER'S RECENT BOOKINGS (the logged-in user's own bookings updated/submitted within the last 7 days), with pre-formatted date/time windows.
 Use this live data to answer questions about:
 - Which venues exist and their capacity
 - Which bookings exist on specific dates/times
@@ -134,7 +167,7 @@ Use this live data to answer questions about:
 Do NOT invent dates, times, or attendees. If the data is not in CURRENT VENUES, CURRENT BOOKINGS, or USER'S RECENT BOOKINGS, say so and use [FALLBACK] if unsure.
 
 When the user asks about their own booking status:
-- Look at USER'S RECENT BOOKINGS. List ALL recently updated bookings (not just one) with: venue, date/time, status, and reason if rejected.
+- Look at USER'S RECENT BOOKINGS. List ALL recently updated bookings (not just one) with: venue, the exact date/time window as given, status, and reason if rejected.
 - Group them clearly (e.g. 1. ... 2. ... 3. ...).
 - Always append [REDIRECT:/booking-history|View Booking History] at the end.
 - If there are no personal bookings listed, tell them they have none yet and append [REDIRECT:/venues|Book a Venue].
@@ -148,7 +181,9 @@ When the user asks about their own booking status:
    - Use **bold** for venue names, important numbers, and headings.
    - When listing venues or steps, use a NUMBERED list (1. 2. 3.), not bullet points.
    - Keep each list item on its own line.
-6. When redirecting the user to a page, append a special tag at the very end of your reply in this exact format:
+6. When reporting a booking's date/time, ALWAYS copy the exact formatted window from the data. Never convert to ISO 8601 (no "T00:00:00.000Z" and no "T" or "Z"). Example of the exact format to use: "24 Dec 2026 (3:00 PM – 5:00 PM)".
+7. When asked about payment methods / how to pay / what payments are accepted, ALWAYS list all four: 1. DuitNow QR, 2. Touch 'n Go (TNG) eWallet, 3. FPX Online Banking, 4. Credit/Debit Card (Visa, Mastercard).
+8. When redirecting the user to a page, append a special tag at the very end of your reply in this exact format:
    [REDIRECT:/path|Button Label]
    Example: [REDIRECT:/venues|Book Venue]
    Example: [REDIRECT:/faq|View FAQ]
@@ -211,14 +246,13 @@ async function getLiveBookingsContext() {
       data
         .map((b) => {
           const venue = b.venues?.venue_name || 'Unknown venue';
-          const start = b.start_time ? new Date(b.start_time).toISOString() : '?';
-          const end = b.end_time ? new Date(b.end_time).toISOString() : '?';
+          const windowLabel = formatBookingWindow(b.start_time, b.end_time, b.booking_type);
           const type = b.booking_type || 'hourly';
           const attendees = b.expected_attendees ?? '?';
           const status = b.status || 'unknown';
           const name = b.event_name || '—';
           const ref = b.booking_ref || b.booking_id;
-          return `- [${ref}] ${venue} | "${name}" | ${type} | ${start} → ${end} | ${attendees} pax | status: ${status}`;
+          return `- [${ref}] ${venue} | "${name}" | ${type} | ${windowLabel} | ${attendees} pax | status: ${status}`;
         })
         .join('\n')
     );
@@ -236,10 +270,8 @@ async function getUserBookingsContext(authToken) {
     const { data: { user }, error: authErr } = await supabase.auth.getUser(authToken);
     if (authErr || !user) return { text: '', hasBookings: false };
 
-    // Last 7 days window
     const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
-    // Fetch bookings updated OR submitted within last 7 days
     const { data: updatedData, error: updErr } = await supabase
       .from('bookings')
       .select(`
@@ -257,7 +289,6 @@ async function getUserBookingsContext(authToken) {
 
     let rows = updatedData || [];
 
-    // If nothing in last 7 days, fall back to the 3 most recent bookings overall
     if (rows.length === 0) {
       const { data: fallback, error: fbErr } = await supabase
         .from('bookings')
@@ -281,12 +312,13 @@ async function getUserBookingsContext(authToken) {
 
     const lines = rows.map((b) => {
       const venue = b.venues?.venue_name || '?';
-      const start = b.start_time ? new Date(b.start_time).toISOString() : '?';
-      const end = b.end_time ? new Date(b.end_time).toISOString() : '?';
+      const windowLabel = formatBookingWindow(b.start_time, b.end_time, b.booking_type);
       const ref = b.booking_ref || b.booking_id;
       const reason = b.rejection_reason ? ` | rejection: ${b.rejection_reason}` : '';
-      const updated = b.updated_at ? new Date(b.updated_at).toISOString() : (b.submitted_at ? new Date(b.submitted_at).toISOString() : '?');
-      return `- [${ref}] ${venue} | "${b.event_name || '—'}" | ${b.booking_type || 'hourly'} | ${start} → ${end} | ${b.expected_attendees ?? '?'} pax | status: ${b.status} | updated: ${updated}${reason}`;
+      const updated = b.updated_at
+        ? DATE_FMT.format(new Date(b.updated_at))
+        : (b.submitted_at ? DATE_FMT.format(new Date(b.submitted_at)) : '?');
+      return `- [${ref}] ${venue} | "${b.event_name || '—'}" | ${b.booking_type || 'hourly'} | ${windowLabel} | ${b.expected_attendees ?? '?'} pax | status: ${b.status} | updated: ${updated}${reason}`;
     });
 
     return {
@@ -338,7 +370,6 @@ router.post('/api/chat', async (req, res) => {
   const lastMsg = messages[messages.length - 1].content.toLowerCase().trim();
   const isPersonalQuery = /booking status|my booking|check booking|recent booking|my recent|status of my/.test(lastMsg);
 
-  // Only read cache for non-personal queries
   if (!isPersonalQuery) {
     const cached = CACHE.get(lastMsg);
     if (cached && Date.now() - cached.ts < CACHE_TTL) {
@@ -357,9 +388,8 @@ router.post('/api/chat', async (req, res) => {
       STATIC_KNOWLEDGE + venuesCtx + bookingsCtx + userBookings.text;
 
     const extraInstruction = userBookings.hasBookings
-      ? `\n\nThis user has personal bookings in USER'S RECENT BOOKINGS. If they ask about their booking status, list ALL recently updated bookings shown there (not only the latest), with venue, date/time, and status. End with [REDIRECT:/booking-history|View Booking History].`
-      : `\n\nThis user has no personal bookings yet. If they ask about their booking status, say they have none yet and append [REDIRECT:/venues|Book a Venue].`;
-
+  ? `\n\nThis user has personal bookings in USER'S RECENT BOOKINGS. If they ask about their booking status, list ALL recently updated bookings shown there (not only the latest), with venue, the exact formatted date/time window, and status. Use the EXACT date/time window strings from USER'S RECENT BOOKINGS (do not change their format). End with [REDIRECT:/booking-history|View Booking History].`
+  : `\n\nThis user has no personal bookings yet. If they ask about their booking status, say they have none yet and append [REDIRECT:/venues|Book a Venue].`;
     const contents = [
       {
         role: 'user',

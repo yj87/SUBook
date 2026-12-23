@@ -222,12 +222,41 @@ const handleOpenNotification = async (n) => {
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 15L7 10H17L12 15Z" fill="currentColor"/></svg>
             </button>
             {activeDropdown === 'events' && (
-              <div className="absolute top-14 left-0 w-48 bg-white border border-[#E3DEE0] rounded-lg shadow-lg py-1 flex flex-col">
-                {isStudent && <a href="#" className="px-4 py-3 hover:bg-[#FAF3F6] text-sm font-semibold text-[#1F1A1C]">Browse Events</a>}
+              <div className="absolute top-14 left-0 w-56 bg-white border border-[#E3DEE0] rounded-lg shadow-lg py-1 flex flex-col">
+                {isStudent && (
+                  <button
+                    onClick={() => { navigate('/events'); setActiveDropdown(null); }}
+                    className="text-left px-4 py-3 hover:bg-[#FAF3F6] text-sm font-semibold text-[#1F1A1C] cursor-pointer"
+                  >
+                    Browse Events
+                  </button>
+                )}
                 {isClub && (
                   <>
-                    <a href="#" className="px-4 py-3 hover:bg-[#FAF3F6] text-sm font-semibold text-[#1F1A1C]">Publish Event</a>
-                    <a href="#" className="px-4 py-3 hover:bg-[#FAF3F6] text-sm font-semibold text-[#1F1A1C]">Browse Events</a>
+                    <button
+                      onClick={() => { navigate('/club/events/new'); setActiveDropdown(null); }}
+                      className={`text-left px-4 py-3 hover:bg-[#FAF3F6] text-sm font-semibold cursor-pointer ${
+                        location.pathname === '/club/events/new' ? 'text-[#7A1F3D]' : 'text-[#1F1A1C]'
+                      }`}
+                    >
+                      Publish Event
+                    </button>
+                    <button
+                      onClick={() => { navigate('/club/events'); setActiveDropdown(null); }}
+                      className={`text-left px-4 py-3 hover:bg-[#FAF3F6] text-sm font-semibold cursor-pointer ${
+                        location.pathname.startsWith('/club/events') && location.pathname !== '/club/events/new'
+                          ? 'text-[#7A1F3D]'
+                          : 'text-[#1F1A1C]'
+                      }`}
+                    >
+                      My Published Events
+                    </button>
+                    <button
+                      onClick={() => { navigate('/events'); setActiveDropdown(null); }}
+                      className="text-left px-4 py-3 hover:bg-[#FAF3F6] text-sm font-semibold text-[#1F1A1C] cursor-pointer"
+                    >
+                      Browse Events
+                    </button>
                   </>
                 )}
               </div>
@@ -389,11 +418,34 @@ const handleOpenNotification = async (n) => {
 
           <div className="px-6 py-2 border-b border-gray-100">
             <p className="text-xs text-gray-400 font-bold uppercase mb-1">Events</p>
-            {isStudent && <a href="#" className="block py-1 text-[13px] font-semibold text-[#1F1A1C]">Browse Events</a>}
+            {isStudent && (
+              <button
+                onClick={() => { setIsMobileMenuOpen(false); navigate('/events'); }}
+                className="block w-full text-left py-1 text-[13px] font-semibold text-[#1F1A1C] cursor-pointer"
+              >
+                Browse Events
+              </button>
+            )}
             {isClub && (
               <>
-                <a href="#" className="block py-1 text-[13px] font-semibold text-[#1F1A1C]">Publish Event</a>
-                <a href="#" className="block py-1 text-[13px] font-semibold text-[#1F1A1C]">Browse Events</a>
+                <button
+                  onClick={() => { setIsMobileMenuOpen(false); navigate('/club/events/new'); }}
+                  className="block w-full text-left py-1 text-[13px] font-semibold text-[#1F1A1C] cursor-pointer"
+                >
+                  Publish Event
+                </button>
+                <button
+                  onClick={() => { setIsMobileMenuOpen(false); navigate('/club/events'); }}
+                  className="block w-full text-left py-1 text-[13px] font-semibold text-[#1F1A1C] cursor-pointer"
+                >
+                  My Published Events
+                </button>
+                <button
+                  onClick={() => { setIsMobileMenuOpen(false); navigate('/events'); }}
+                  className="block w-full text-left py-1 text-[13px] font-semibold text-[#1F1A1C] cursor-pointer"
+                >
+                  Browse Events
+                </button>
               </>
             )}
           </div>

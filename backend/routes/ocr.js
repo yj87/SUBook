@@ -11,7 +11,6 @@ const upload = multer({
 });
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-
 const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
 
 function withTimeout(promise, ms, label) {
@@ -27,11 +26,7 @@ async function tryModel(modelName, content) {
   const model = genAI.getGenerativeModel({ model: modelName });
   const t0 = Date.now();
   console.log(`[OCR] ⏳ trying ${modelName}...`);
-  const result = await withTimeout(
-    model.generateContent(content),
-    60000,
-    `${modelName} request`
-  );
+  const result = await withTimeout(model.generateContent(content), 60000, `${modelName} request`);
   console.log(`[OCR] ✅ ${modelName} responded in ${Date.now() - t0}ms`);
   return result;
 }
@@ -47,13 +42,9 @@ async function callGeminiWithRetry(content) {
         lastError = err;
         const msg = err.message || '';
         const isRetryable =
-          msg.includes('503') || msg.includes('500') || msg.includes('429') ||
-          msg.includes('timed out');
+          msg.includes('503') || msg.includes('500') || msg.includes('429') || msg.includes('timed out');
         if (!isRetryable) throw err;
-
-        const isLastAttempt = attempt === maxRetries - 1;
-        if (isLastAttempt) break;
-
+        if (attempt === maxRetries - 1) break;
         const delay = Math.pow(2, attempt) * 1000 + Math.random() * 500;
         console.log(`[OCR] ⚠️ ${modelName} attempt ${attempt + 1} failed, retry in ${Math.round(delay)}ms`);
         await new Promise(r => setTimeout(r, delay));
@@ -63,7 +54,8 @@ async function callGeminiWithRetry(content) {
   throw lastError;
 }
 
-const EXTRACT_PROMPT = `Extract these fields from this approval letter. Return ONLY valid JSON:
+// ── Prompt 1: Approval Letter ────────────────────────────────────────
+const APPROVAL_PROMPT = `Extract these fields from this approval letter. Return ONLY valid JSON:
 {
   "clubName": "string or null",
   "eventName": "string or null",
@@ -78,24 +70,44 @@ const EXTRACT_PROMPT = `Extract these fields from this approval letter. Return O
 
 Rules:
 - LANGUAGE: Detect the language of the letter.
-  - If the letter is already in English, DO NOT translate anything. Return field values exactly as written.
-  - If the letter is in Malay, translate text field values to English.
-  - ALWAYS translate clubName and eventName to English, even if they are proper nouns. Examples:
-      "Persatuan Komputer UTM" → "UTM Computer Society"
-      "Bengkel Inovasi Teknologi 2026" → "Technology Innovation Workshop 2026"
-      "Kelab Sukan Universiti" → "University Sports Club"
-    Use natural English equivalents — do not just transliterate word-for-word.
-  - venue: translate to English if the letter is in Malay. Examples:
-      "Dewan Seminar" → "Seminar Hall"
-      "Dewan Sri Cempaka" → "Sri Cempaka Hall"
-    Keep proper place names that have no common English equivalent as-is.
-  - DO NOT translate person names (signatory). Keep signatory exactly as written.
-- eventTime: return as "HH:MM – HH:MM" (24-hour clock, en dash). If the letter explicitly says it is a whole-day event or gives no specific times, return exactly "Whole Day".
-- venue: return the venue/place name exactly as written in the letter, but if the letter is in Malay, translate the venue name to English. Do not include address/city unless it is part of the venue name.
-- eventPurpose: return a SHORT one-to-two sentence summary (max ~150 chars) of the stated aim/objective of the event. If the letter is in Malay, summarise in English; otherwise summarise in English as well (purpose should always be a brief English summary since it's user-facing). Do NOT copy the whole paragraph.
-- signatory: return the person who SIGNED the letter on behalf of the club (President, Secretary, Advisor near the signature line). IGNORE names in "FOR OFFICE USE ONLY", "APPROVED BY", or "APPROVAL STATUS" blocks. Keep the name as written — never translate person names.
-- approvalStatus: return the status stated in the letter, ALWAYS in English. Normalise Malay values to English: "DILULUSKAN" / "DILULUS" / "LULUS" → "APPROVED"; "MENUNGGU" / "BELUM DILULUSKAN" → "PENDING"; "DITOLAK" / "GAGAL" → "REJECTED". Look for labels like "APPROVAL STATUS:", "STATUS:", "Status Kelulusan:", "Kelulusan:". Use null if no explicit status is written.
-- Use null when a field is not present. Do not invent or guess values.`;
+  - If English, DO NOT translate anything.
+  - If Malay, translate text field values to English (including clubName and eventName).
+  - DO NOT translate person names (signatory).
+- eventTime: "HH:MM – HH:MM" (24-hour, en dash) or "Whole Day".
+- eventPurpose: short 1–2 sentence English summary (max ~150 chars).
+- signatory: person who signed on behalf of the club (ignore "FOR OFFICE USE ONLY" / "APPROVED BY").
+- approvalStatus: ALWAYS English. Normalise Malay: DILULUSKAN/DILULUS/LULUS → APPROVED, MENUNGGU/BELUM DILULUSKAN → PENDING, DITOLAK/GAGAL → REJECTED. null if none.
+- Use null when a field is not present. Do not invent values.`;
+
+// ── Prompt 2: Event Poster ───────────────────────────────────────────
+// ── Prompt 2: Event Poster ───────────────────────────────────────────
+const EVENT_POSTER_PROMPT = `Extract these fields from this event poster. Return ONLY valid JSON:
+{
+  "eventName": "string or null",
+  "category": "string or null",
+  "eventDate": "YYYY-MM-DD or null",
+  "startTime": "HH:MM or null",
+  "endTime": "HH:MM or null",
+  "venue": "string or null",
+  "description": "string or null",
+  "organizer": "string or null",
+  "contact": "string or null",
+  "expectedAttendees": number or null,
+  "registrationLink": "string or null"
+}
+
+Rules:
+- LANGUAGE: Detect the language of the poster. If Malay, translate values to English. If English, return as-is.
+- eventDate: convert any date format (e.g. "12 Dec 2026", "12/12/2026") to YYYY-MM-DD. null if unclear.
+- startTime / endTime: 24-hour HH:MM (e.g. "09:00", "12:00"). If poster says "9:00 AM – 12:00 PM", return startTime "09:00", endTime "12:00". null if unclear.
+- venue: venue/location name only (no full address). e.g. "Seminar Hall, SUB".
+- category: if the poster prints categories/tags, return them as one string separated by commas (e.g. "Workshop, Talk, Competition"). If NOT printed, INFER 1–3 short categories from the event title/description (e.g. "AI in Industry" + talk/workshop → "Technology, Talk, Workshop"). Do not leave it empty if you can infer.
+- description: 1–2 sentence English summary of the event from the poster text (max ~250 chars). Strip filler like "Describe your event here...".
+- organizer: club/organizer name printed on poster.
+- contact: email or phone printed on the poster. null if none.
+- expectedAttendees: integer. If poster says "≈ 50" or "= 50", return 50. null if none.
+- registrationLink: full URL printed on the poster (e.g. "https://forms.gle/abc123xyz"). If no URL is printed but there is a QR code, return null.
+- Use null when a field is not present. Do not invent values except for category inference.`;
 
 function parseExtracted(result) {
   const raw = result.response.text().trim()
@@ -106,7 +118,12 @@ function parseExtracted(result) {
   return JSON.parse(raw);
 }
 
-// ── Mode 1: upload file (applicant) ────────────────────────────────
+function getPrompt(mode) {
+  if (mode === 'event-poster') return EVENT_POSTER_PROMPT;
+  return APPROVAL_PROMPT;
+}
+
+// ── Mode 1: upload file ──────────────────────────────────────────────
 router.post('/api/ocr', upload.single('file'), async (req, res) => {
   const t0 = Date.now();
   console.log(`[OCR] ▶ upload request: ${req.file?.size ?? 0}B ${req.file?.mimetype}`);
@@ -119,9 +136,11 @@ router.post('/api/ocr', upload.single('file'), async (req, res) => {
     }
 
     const base64 = req.file.buffer.toString('base64');
+    const prompt = getPrompt(req.body?.mode);
+
     const result = await callGeminiWithRetry([
       { inlineData: { mimeType: req.file.mimetype, data: base64 } },
-      { text: EXTRACT_PROMPT },
+      { text: prompt },
     ]);
 
     const extracted = parseExtracted(result);
@@ -133,16 +152,15 @@ router.post('/api/ocr', upload.single('file'), async (req, res) => {
   }
 });
 
-// ── Mode 2: re-extract from URL (MPP) ──────────────────────────────
+// ── Mode 2: re-extract from URL (approval letter OR event poster) ────
 router.post('/api/ocr-from-url', async (req, res) => {
   const t0 = Date.now();
-  const { url } = req.body || {};
-  console.log(`[OCR-URL] ▶ url=${url}`);
+  const { url, mode } = req.body || {};
+  console.log(`[OCR-URL] ▶ url=${url} mode=${mode || 'approval-letter'}`);
 
   try {
     if (!url) return res.status(400).json({ error: 'url is required' });
 
-    // 1. Download the file from Supabase Storage
     const fileRes = await fetch(url);
     if (!fileRes.ok) {
       return res.status(400).json({ error: `Failed to download file: ${fileRes.status}` });
@@ -156,11 +174,12 @@ router.post('/api/ocr-from-url', async (req, res) => {
     const buf = Buffer.from(await fileRes.arrayBuffer());
     console.log(`[OCR-URL] downloaded ${buf.length}B, type=${contentType}`);
 
-    // 2. Send to Gemini
     const base64 = buf.toString('base64');
+    const prompt = getPrompt(mode);
+
     const result = await callGeminiWithRetry([
       { inlineData: { mimeType: contentType, data: base64 } },
-      { text: EXTRACT_PROMPT },
+      { text: prompt },
     ]);
 
     const extracted = parseExtracted(result);
