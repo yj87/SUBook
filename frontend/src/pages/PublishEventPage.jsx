@@ -256,8 +256,19 @@ export default function PublishEventPage() {
       e.end_date = 'End date must be on or after start date';
     if (!form.start_time) e.start_time = 'Required';
     if (!form.end_time) e.end_time = 'Required';
-    if (form.start_time && form.end_time && form.end_time <= form.start_time)
+
+    // Only compare times when the event starts and ends on the same date
+    if (
+      form.start_time &&
+      form.end_time &&
+      form.event_date &&
+      form.end_date &&
+      form.event_date === form.end_date &&
+      form.end_time <= form.start_time
+    ) {
       e.end_time = 'End time must be after start time';
+    }
+
     if (!form.location.trim()) e.location = 'Required';
     if (!form.contact_email.trim()) e.contact_email = 'Required';
     else if (!isValidContact(form.contact_email)) e.contact_email = 'Enter a valid email or phone number';
