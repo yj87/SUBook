@@ -7,17 +7,8 @@ import ProfileModal from '../components/ProfileModal';
 const API = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
 const ALLOWED_CATEGORIES = [
-  'Career',
-  'Award',
-  'Sport',
-  'Innovation',
-  'Cultural',
-  'Academic',
-  'Volunteer',
-  'Entrepreneurship',
-  'Sustainability',
-  'Donation',
-  'Leadership',
+  'Career', 'Award', 'Sport', 'Innovation', 'Cultural', 'Academic',
+  'Volunteer', 'Entrepreneurship', 'Sustainability', 'Donation', 'Leadership',
 ];
 
 const EMPTY_FORM = {
@@ -76,11 +67,13 @@ function to24h(t) {
 
 export default function PublishEventPage() {
   const navigate = useNavigate();
-  const { eventId } = useParams(); // present when editing
+  const { eventId } = useParams();
   const isEditMode = Boolean(eventId);
 
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [loading, setLoading] = useState(isEditMode);
   const [errors, setErrors] = useState({});
 
@@ -93,7 +86,6 @@ export default function PublishEventPage() {
   const [ocrStatus, setOcrStatus] = useState('');
   const [ocrError, setOcrError] = useState('');
 
-  // ── Load existing event when editing ────────────────────────────────
   useEffect(() => {
     if (!isEditMode) return;
     let cancelled = false;
@@ -308,6 +300,22 @@ export default function PublishEventPage() {
       alert((isEditMode ? 'Failed to save event: ' : 'Failed to publish event: ') + err.message);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    setDeleting(true);
+    try {
+      const { error } = await supabase.rpc('delete_club_event', {
+        p_event_id: eventId,
+      });
+      if (error) throw error;
+      navigate('/club/events');
+    } catch (err) {
+      alert('Failed to delete event: ' + err.message);
+    } finally {
+      setDeleting(false);
+      setShowDeleteModal(false);
     }
   };
 
@@ -560,13 +568,25 @@ export default function PublishEventPage() {
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <button
                 onClick={handleSubmit}
-                disabled={saving}
+                disabled={saving || deleting}
                 className="rounded-lg bg-[#7A1F3D] px-6 py-3 text-sm font-semibold text-white hover:bg-[#651830] disabled:opacity-50 cursor-pointer"
               >
                 {saving
                   ? (isEditMode ? 'Saving…' : 'Publishing…')
                   : (isEditMode ? 'Save Changes' : 'Preview & Publish Event')}
               </button>
+
+              {isEditMode && (
+                <button
+                  type="button"
+                  onClick={() => setShowDeleteModal(true)}
+                  disabled={saving || deleting}
+                  className="rounded-lg border border-red-300 bg-red-50 px-6 py-3 text-sm font-semibold text-[#A12632] hover:bg-red-100 disabled:opacity-50 cursor-pointer"
+                >
+                  {deleting ? 'Deleting…' : 'Delete Event'}
+                </button>
+              )}
+
               <p className="text-xs text-[#6B6468]">
                 Registration and event payment are handled outside SUBook.
               </p>
@@ -574,6 +594,36 @@ export default function PublishEventPage() {
           </div>
         </div>
       </main>
+
+      {/* Delete Confirmation Modal */}
+      {showDeleteModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-sm rounded-xl bg-white p-6 shadow-xl">
+            <h3 className="text-lg font-bold text-[#1F1A1C]">Delete Event?</h3>
+            <p className="mt-2 text-sm text-[#6B6468]">
+              Are you sure you want to delete{' '}
+              <strong className="text-[#1F1A1C]">{form.event_name || 'this event'}</strong>?
+              This action cannot be undone.
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                onClick={() => setShowDeleteModal(false)}
+                disabled={deleting}
+                className="rounded-lg border border-[#E3DEE0] bg-white px-4 py-2 text-sm font-semibold text-[#1F1A1C] hover:bg-[#FAF3F6] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleDelete}
+                disabled={deleting}
+                className="rounded-lg bg-[#A12632] px-4 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50 cursor-pointer"
+              >
+                {deleting ? 'Deleting…' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <ProfileModal isOpen={isProfileOpen} onClose={() => setIsProfileOpen(false)} />
     </div>
