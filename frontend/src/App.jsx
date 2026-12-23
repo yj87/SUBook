@@ -114,7 +114,8 @@ function App() {
           <Route path="/club-faq" element={<ClubFAQPage />} />
           <Route path="/club/events" element={<PublishedEventsListPage />} />
           <Route path="/club/events/new" element={<PublishEventPage />} />
-          <Route path="/club/events/:eventId/edit" element={<EditEventPage />} />
+          <Route path="/club/events/:eventId/edit" element={<PublishEventPage />} />
+          <Route path="/events/:eventId" element={<EditEventPage />} />
         </Route>
 
         {/* MPP ADMIN ROUTES ONLY */}
