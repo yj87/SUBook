@@ -21,8 +21,8 @@ export default function PublishedEventsListPage() {
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('All Events');
 
-  const [deletingId, setDeletingId] = useState(null);
-  const [confirmDeleteEvent, setConfirmDeleteEvent] = useState(null);
+  const [cancellingId, setCancellingId] = useState(null);
+  const [confirmCancelEvent, setConfirmCancelEvent] = useState(null);
 
   useEffect(() => {
     (async () => {
@@ -34,6 +34,7 @@ export default function PublishedEventsListPage() {
           .from('events')
           .select('event_id, event_name, event_date, start_time, location, poster_url, activity_status')
           .eq('created_by', user.id)
+          .neq('activity_status', 'Cancelled') // hide cancelled events
           .order('event_date', { ascending: false });
 
         if (qErr) throw qErr;
@@ -52,21 +53,22 @@ export default function PublishedEventsListPage() {
     return events.filter(e => e.activity_status === filter);
   }, [events, filter]);
 
-  const handleDeleteConfirm = async () => {
-    if (!confirmDeleteEvent) return;
-    setDeletingId(confirmDeleteEvent.event_id);
+  const handleCancelConfirm = async () => {
+    if (!confirmCancelEvent) return;
+    setCancellingId(confirmCancelEvent.event_id);
     try {
-      const { error: rpcErr } = await supabase.rpc('delete_club_event', {
-        p_event_id: confirmDeleteEvent.event_id,
+      const { error: rpcErr } = await supabase.rpc('cancel_club_event', {
+        p_event_id: confirmCancelEvent.event_id,
       });
       if (rpcErr) throw rpcErr;
 
-      setEvents(prev => prev.filter(ev => ev.event_id !== confirmDeleteEvent.event_id));
-      setConfirmDeleteEvent(null);
+      // Remove from the local list so it disappears immediately
+      setEvents(prev => prev.filter(ev => ev.event_id !== confirmCancelEvent.event_id));
+      setConfirmCancelEvent(null);
     } catch (err) {
-      alert('Failed to delete event: ' + err.message);
+      alert('Failed to cancel event: ' + err.message);
     } finally {
-      setDeletingId(null);
+      setCancellingId(null);
     }
   };
 
@@ -127,7 +129,6 @@ export default function PublishedEventsListPage() {
                 Showing <strong className="text-[#1F1A1C]">{filtered.length}</strong> event{filtered.length === 1 ? '' : 's'}
               </p>
 
-              {/* items-stretch ensures every card in the same row has equal height */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 items-stretch">
                 {filtered.map(ev => {
                   const badge = STATUS_STYLES[ev.activity_status] || STATUS_STYLES.Upcoming;
@@ -141,7 +142,6 @@ export default function PublishedEventsListPage() {
                       key={ev.event_id}
                       className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden flex flex-col h-full"
                     >
-                      {/* Fixed-height poster */}
                       <div className="w-full h-[140px] bg-[#F0EBED] flex items-center justify-center shrink-0">
                         {ev.poster_url ? (
                           <img src={ev.poster_url} alt={ev.event_name} className="w-full h-full object-cover" />
@@ -150,7 +150,6 @@ export default function PublishedEventsListPage() {
                         )}
                       </div>
 
-                      {/* flex-1 + justify-between pushes actions to the bottom */}
                       <div className="p-4 flex-1 flex flex-col justify-between">
                         <div>
                           <div className="flex items-start justify-between gap-2">
@@ -172,7 +171,6 @@ export default function PublishedEventsListPage() {
                           </p>
                         </div>
 
-                        {/* 3 buttons in one row, aligned across all cards */}
                         <div className="mt-4 flex items-center gap-2">
                           <button
                             onClick={() => navigate(`/club/events/${ev.event_id}/edit`)}
@@ -187,11 +185,11 @@ export default function PublishedEventsListPage() {
                             View
                           </button>
                           <button
-                            onClick={() => setConfirmDeleteEvent(ev)}
-                            disabled={deletingId === ev.event_id}
+                            onClick={() => setConfirmCancelEvent(ev)}
+                            disabled={cancellingId === ev.event_id}
                             className="flex-1 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-[#A12632] hover:bg-red-100 disabled:opacity-50 cursor-pointer"
                           >
-                            {deletingId === ev.event_id ? '…' : 'Delete'}
+                            {cancellingId === ev.event_id ? '…' : 'Delete'}
                           </button>
                         </div>
                       </div>
@@ -204,30 +202,30 @@ export default function PublishedEventsListPage() {
         </div>
       </main>
 
-      {/* Delete Confirmation Modal */}
-      {confirmDeleteEvent && (
+      {/* Cancel Confirmation Modal */}
+      {confirmCancelEvent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-sm rounded-xl bg-white p-6 shadow-xl">
-            <h3 className="text-lg font-bold text-[#1F1A1C]">Delete Event?</h3>
+            <h3 className="text-lg font-bold text-[#1F1A1C]">Cancel Event?</h3>
             <p className="mt-2 text-sm text-[#6B6468]">
-              Are you sure you want to delete{' '}
-              <strong className="text-[#1F1A1C]">{confirmDeleteEvent.event_name}</strong>?
-              This action cannot be undone.
+              Are you sure you want to cancel{' '}
+              <strong className="text-[#1F1A1C]">{confirmCancelEvent.event_name}</strong>?
+              It will be marked as Cancelled and hidden from your list.
             </p>
             <div className="mt-6 flex justify-end gap-3">
               <button
-                onClick={() => setConfirmDeleteEvent(null)}
-                disabled={deletingId !== null}
+                onClick={() => setConfirmCancelEvent(null)}
+                disabled={cancellingId !== null}
                 className="rounded-lg border border-[#E3DEE0] bg-white px-4 py-2 text-sm font-semibold text-[#1F1A1C] hover:bg-[#FAF3F6] cursor-pointer"
               >
-                Cancel
+                Keep Event
               </button>
               <button
-                onClick={handleDeleteConfirm}
-                disabled={deletingId !== null}
+                onClick={handleCancelConfirm}
+                disabled={cancellingId !== null}
                 className="rounded-lg bg-[#A12632] px-4 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50 cursor-pointer"
               >
-                {deletingId ? 'Deleting…' : 'Delete'}
+                {cancellingId ? 'Cancelling…' : 'Cancel Event'}
               </button>
             </div>
           </div>
