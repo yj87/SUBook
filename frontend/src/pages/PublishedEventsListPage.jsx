@@ -48,7 +48,6 @@ export default function PublishedEventsListPage() {
 
   const filtered = useMemo(() => {
     if (filter === 'All Events') {
-      // Hide Cancelled from "All Events"
       return events.filter(e => e.activity_status !== 'Cancelled');
     }
     return events.filter(e => e.activity_status === filter);
@@ -144,7 +143,11 @@ export default function PublishedEventsListPage() {
                     ? new Intl.DateTimeFormat('en-MY', { day: 'numeric', month: 'short', timeZone: 'Asia/Kuala_Lumpur' }).format(new Date(ev.event_date))
                     : '—';
                   const timeLabel = ev.start_time ? ev.start_time.slice(0, 5) : '—';
+
                   const isCancelled = ev.activity_status === 'Cancelled';
+                  const isPast = ev.activity_status === 'Past';
+                  const canEdit = ev.activity_status === 'Upcoming' || ev.activity_status === 'Ongoing';
+                  const canCancel = ev.activity_status === 'Upcoming';
 
                   return (
                     <div
@@ -193,25 +196,31 @@ export default function PublishedEventsListPage() {
                             </p>
                           ) : (
                             <>
-                              <button
-                                onClick={() => navigate(`/club/events/${ev.event_id}/edit`)}
-                                className="flex-1 rounded-lg bg-[#7A1F3D] px-3 py-2 text-xs font-semibold text-white hover:bg-[#651830] cursor-pointer"
-                              >
-                                Edit
-                              </button>
+                              {canEdit && (
+                                <button
+                                  onClick={() => navigate(`/club/events/${ev.event_id}/edit`)}
+                                  className="flex-1 rounded-lg bg-[#7A1F3D] px-3 py-2 text-xs font-semibold text-white hover:bg-[#651830] cursor-pointer"
+                                >
+                                  Edit
+                                </button>
+                              )}
                               <button
                                 onClick={() => navigate(`/events/${ev.event_id}`)}
-                                className="flex-1 rounded-lg bg-[#B8B2B5] px-3 py-2 text-xs font-semibold text-black hover:bg-[#a39d9f] cursor-pointer"
+                                className={`${
+                                  isPast ? 'w-full' : 'flex-1'
+                                } rounded-lg bg-[#B8B2B5] px-3 py-2 text-xs font-semibold text-black hover:bg-[#a39d9f] cursor-pointer`}
                               >
                                 View
                               </button>
-                              <button
-                                onClick={() => setConfirmCancelEvent(ev)}
-                                disabled={cancellingId === ev.event_id}
-                                className="flex-1 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-[#A12632] hover:bg-red-100 disabled:opacity-50 cursor-pointer"
-                              >
-                                {cancellingId === ev.event_id ? '…' : 'Cancel'}
-                              </button>
+                              {canCancel && (
+                                <button
+                                  onClick={() => setConfirmCancelEvent(ev)}
+                                  disabled={cancellingId === ev.event_id}
+                                  className="flex-1 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-[#A12632] hover:bg-red-100 disabled:opacity-50 cursor-pointer"
+                                >
+                                  {cancellingId === ev.event_id ? '…' : 'Cancel'}
+                                </button>
+                              )}
                             </>
                           )}
                         </div>
