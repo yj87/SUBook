@@ -21,6 +21,9 @@ export default function PublishedEventsListPage() {
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('All Events');
 
+  const [deletingId, setDeletingId] = useState(null);
+  const [confirmDeleteEvent, setConfirmDeleteEvent] = useState(null);
+
   useEffect(() => {
     (async () => {
       try {
@@ -48,6 +51,24 @@ export default function PublishedEventsListPage() {
     if (filter === 'Completed') return events.filter(e => e.activity_status === 'Past');
     return events.filter(e => e.activity_status === filter);
   }, [events, filter]);
+
+  const handleDeleteConfirm = async () => {
+    if (!confirmDeleteEvent) return;
+    setDeletingId(confirmDeleteEvent.event_id);
+    try {
+      const { error: rpcErr } = await supabase.rpc('delete_club_event', {
+        p_event_id: confirmDeleteEvent.event_id,
+      });
+      if (rpcErr) throw rpcErr;
+
+      setEvents(prev => prev.filter(ev => ev.event_id !== confirmDeleteEvent.event_id));
+      setConfirmDeleteEvent(null);
+    } catch (err) {
+      alert('Failed to delete event: ' + err.message);
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-[#F6F4F5] font-inter text-[#1F1A1C]">
@@ -106,7 +127,8 @@ export default function PublishedEventsListPage() {
                 Showing <strong className="text-[#1F1A1C]">{filtered.length}</strong> event{filtered.length === 1 ? '' : 's'}
               </p>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {/* items-stretch ensures every card in the same row has equal height */}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 items-stretch">
                 {filtered.map(ev => {
                   const badge = STATUS_STYLES[ev.activity_status] || STATUS_STYLES.Upcoming;
                   const dateLabel = ev.event_date
@@ -117,9 +139,10 @@ export default function PublishedEventsListPage() {
                   return (
                     <div
                       key={ev.event_id}
-                      className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden flex flex-col"
+                      className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden flex flex-col h-full"
                     >
-                      <div className="w-full h-[100px] bg-[#F0EBED] flex items-center justify-center">
+                      {/* Fixed-height poster */}
+                      <div className="w-full h-[140px] bg-[#F0EBED] flex items-center justify-center shrink-0">
                         {ev.poster_url ? (
                           <img src={ev.poster_url} alt={ev.event_name} className="w-full h-full object-cover" />
                         ) : (
@@ -127,21 +150,30 @@ export default function PublishedEventsListPage() {
                         )}
                       </div>
 
-                      <div className="p-4 flex-1 flex flex-col">
-                        <div className="flex items-start justify-between gap-2">
-                          <h3 className="text-base font-bold leading-tight">{ev.event_name}</h3>
-                          <span
-                            className="shrink-0 rounded-lg px-2.5 py-1 text-[10px] font-semibold"
-                            style={{ backgroundColor: badge.bg, color: badge.text }}
-                          >
-                            {ev.activity_status === 'Past' ? 'Completed' : ev.activity_status}
-                          </span>
+                      {/* flex-1 + justify-between pushes actions to the bottom */}
+                      <div className="p-4 flex-1 flex flex-col justify-between">
+                        <div>
+                          <div className="flex items-start justify-between gap-2">
+                            <h3
+                              className="text-base font-bold leading-tight min-h-[2.5rem] line-clamp-2"
+                              title={ev.event_name}
+                            >
+                              {ev.event_name}
+                            </h3>
+                            <span
+                              className="shrink-0 rounded-lg px-2.5 py-1 text-[10px] font-semibold"
+                              style={{ backgroundColor: badge.bg, color: badge.text }}
+                            >
+                              {ev.activity_status === 'Past' ? 'Completed' : ev.activity_status}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-xs text-[#6B6468] truncate">
+                            {dateLabel} · {timeLabel} · {ev.location || '—'}
+                          </p>
                         </div>
-                        <p className="mt-1 text-xs text-[#6B6468]">
-                          {dateLabel} · {timeLabel} · {ev.location || '—'}
-                        </p>
 
-                        <div className="mt-4 flex gap-2">
+                        {/* 3 buttons in one row, aligned across all cards */}
+                        <div className="mt-4 flex items-center gap-2">
                           <button
                             onClick={() => navigate(`/club/events/${ev.event_id}/edit`)}
                             className="flex-1 rounded-lg bg-[#7A1F3D] px-3 py-2 text-xs font-semibold text-white hover:bg-[#651830] cursor-pointer"
@@ -154,6 +186,13 @@ export default function PublishedEventsListPage() {
                           >
                             View
                           </button>
+                          <button
+                            onClick={() => setConfirmDeleteEvent(ev)}
+                            disabled={deletingId === ev.event_id}
+                            className="flex-1 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-[#A12632] hover:bg-red-100 disabled:opacity-50 cursor-pointer"
+                          >
+                            {deletingId === ev.event_id ? '…' : 'Delete'}
+                          </button>
                         </div>
                       </div>
                     </div>
@@ -164,6 +203,36 @@ export default function PublishedEventsListPage() {
           )}
         </div>
       </main>
+
+      {/* Delete Confirmation Modal */}
+      {confirmDeleteEvent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-sm rounded-xl bg-white p-6 shadow-xl">
+            <h3 className="text-lg font-bold text-[#1F1A1C]">Delete Event?</h3>
+            <p className="mt-2 text-sm text-[#6B6468]">
+              Are you sure you want to delete{' '}
+              <strong className="text-[#1F1A1C]">{confirmDeleteEvent.event_name}</strong>?
+              This action cannot be undone.
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                onClick={() => setConfirmDeleteEvent(null)}
+                disabled={deletingId !== null}
+                className="rounded-lg border border-[#E3DEE0] bg-white px-4 py-2 text-sm font-semibold text-[#1F1A1C] hover:bg-[#FAF3F6] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleDeleteConfirm}
+                disabled={deletingId !== null}
+                className="rounded-lg bg-[#A12632] px-4 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:opacity-50 cursor-pointer"
+              >
+                {deletingId ? 'Deleting…' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <ProfileModal isOpen={isProfileOpen} onClose={() => setIsProfileOpen(false)} />
     </div>
