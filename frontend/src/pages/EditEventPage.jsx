@@ -4,8 +4,6 @@ import { supabase } from '../supabaseClient';
 import TopNavbar from '../components/TopNavbar';
 import ProfileModal from '../components/ProfileModal';
 
-const API = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-
 const ALLOWED_CATEGORIES = [
   'Leadership', 'Award', 'Career', 'Academic', 'Volunteer',
   'Cultural', 'Sustainability', 'Entrepreneurship', 'Sport', 'Donation', 'Innovation'
@@ -171,10 +169,10 @@ export default function EditEventPage() {
         contact_email: form.contact_email.trim(),
       };
 
-      const { error } = await supabase
-        .from('events')
-        .update(payload)
-        .eq('event_id', eventId);
+      const { error } = await supabase.rpc('update_club_event', {
+        p_event_id: eventId,
+        payload,
+      });
       if (error) throw error;
 
       navigate('/club/events');
