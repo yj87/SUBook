@@ -100,27 +100,33 @@ Return ONLY valid JSON with this exact shape:
 }
 
 WHAT COUNTS AS AN EVENT POSTER:
-- A promotional/advertising graphic for an event (e.g. poster, flyer, banner).
-- Usually contains an event title, date, and some of: time, venue, organiser, description, contact, registration link.
-- Layout is visual: large title, dates, decorative design.
+- A promotional/advertising graphic for an event (poster, flyer, banner).
+- Contains an event title, date, and usually some of: time, venue, organiser, description, contact, registration link.
 
 WHAT DOES NOT COUNT:
-- Project proposals, reports, meeting minutes, timetables, receipts, invoices, assignments, letters, forms, certificates, slides, spreadsheets, or any text-heavy document without a promotional layout.
+- Project proposals, reports, meeting minutes, timetables, receipts, invoices, assignments, letters, forms, certificates, slides, or text-heavy documents without a promotional layout.
 - If it is one of these, set "isEventPoster": false and set ALL other fields to null.
 
 STRICT EXTRACTION RULES:
 - Only return a value if it is EXPLICITLY PRINTED on the poster.
-- NEVER invent, guess, or fill default values (do NOT return "club@utm.my", "50", "Seminar Hall", etc. unless those exact values appear on the poster).
-- If a field is not present, return null.
-- eventDate: convert any date format to YYYY-MM-DD; null if unclear.
-- startTime / endTime: 24-hour HH:MM; null if unclear.
-- expectedAttendees: integer. If the poster shows "≈ 50", return 50. If not printed, null.
-- registrationLink: only if a URL is printed. null otherwise.
-- category: if the poster prints categories/tags, return them as a comma string. If not printed, INFER 1–3 short categories from the title/description (e.g. "AI in Industry" + talk → "Technology, Talk").
-- description: 1–2 sentence summary of the poster text (max 250 chars). Do not invent details.
-- organizer: only if printed. null otherwise.
-- contact: only if printed (email or phone). null otherwise.
-- reason: if isEventPoster=false, one short sentence describing what the image appears to be (e.g. "This looks like an academic project proposal, not an event poster.").
+- NEVER invent or fill default values. If not printed, return null.
+- eventDate → YYYY-MM-DD; null if unclear.
+- startTime / endTime → 24-hour HH:MM; null if unclear.
+- expectedAttendees → integer. "≈ 50" → 50. If not printed, null.
+- registrationLink → only if printed. null otherwise.
+- organizer → only if printed. null otherwise.
+- contact → only if printed (email or phone). null otherwise.
+- description → 1–2 sentence summary (max 250 chars) of the printed poster text. Do not invent details.
+- reason → if isEventPoster=false, short sentence describing what the image is.
+
+CATEGORY RULE (VERY IMPORTANT):
+- The category field MUST be chosen ONLY from this fixed list:
+  ["Leadership", "Award", "Career", "Academic", "Volunteer", "Cultural", "Entrepreneurship", "Sport", "Innovation"].
+- Pick the 1–3 most relevant categories from the list based on the poster's title, description, and theme.
+- If the poster already prints a category/tag, map it to the closest category from the fixed list.
+- Return the chosen categories as a single comma-separated string, e.g. "Innovation, Academic".
+- NEVER return any category outside the list.
+- If no category can be reasonably inferred, return null.
 
 If isEventPoster=false, ALL extraction fields must be null.`;
 

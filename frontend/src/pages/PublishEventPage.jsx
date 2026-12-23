@@ -6,10 +6,15 @@ import ProfileModal from '../components/ProfileModal';
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
+const ALLOWED_CATEGORIES = [
+  'Leadership', 'Award', 'Career', 'Academic', 'Volunteer',
+  'Cultural', 'Entrepreneurship', 'Sport', 'Innovation',
+];
+
 const EMPTY_FORM = {
   event_name: '',
   description: '',
-  category: '',
+  category: '',          // stored as comma-separated string
   event_date: '',
   start_time: '',
   end_time: '',
@@ -21,6 +26,19 @@ const EMPTY_FORM = {
 
 const INPUT_CLS =
   'w-full h-10 rounded-lg border border-[#E3DEE0] bg-white px-3 text-[13px] text-[#1F1A1C] outline-none transition-colors focus:border-[#7A1F3D]';
+
+// Keep only categories from the allowed list; de-dupe.
+function cleanCategory(raw) {
+  if (!raw) return '';
+  const parts = String(raw)
+    .split(/[,/]/)
+    .map(s => s.trim())
+    .filter(Boolean);
+  const matched = parts
+    .map(p => ALLOWED_CATEGORIES.find(c => c.toLowerCase() === p.toLowerCase()))
+    .filter(Boolean);
+  return [...new Set(matched)].join(', ');
+}
 
 export default function PublishEventPage() {
   const navigate = useNavigate();
@@ -40,6 +58,17 @@ export default function PublishEventPage() {
   const update = (k, v) => {
     setForm(prev => ({ ...prev, [k]: v }));
     if (errors[k]) setErrors(prev => ({ ...prev, [k]: '' }));
+  };
+
+  const selectedCategories = form.category
+    ? form.category.split(',').map(s => s.trim()).filter(Boolean)
+    : [];
+
+  const toggleCategory = (cat) => {
+    const current = new Set(selectedCategories);
+    if (current.has(cat)) current.delete(cat);
+    else current.add(cat);
+    update('category', [...current].join(', '));
   };
 
   const toISO = (d) => {
@@ -110,7 +139,7 @@ export default function PublishEventPage() {
       const extracted = await res.json();
       console.log('[OCR poster raw]', extracted);
 
-      // ── NEW: reject non-event posters ──
+      // Reject non-event posters
       if (extracted?.isEventPoster === false) {
         setOcrError(
           extracted.reason
@@ -157,7 +186,7 @@ export default function PublishEventPage() {
       setForm(prev => ({
         ...prev,
         event_name:         pick('eventName', 'event_name', 'title')       || prev.event_name,
-        category:           pick('category')                               || prev.category,
+        category:           cleanCategory(pick('category'))                || prev.category,
         event_date:         toISO(pick('eventDate', 'event_date'))         || prev.event_date,
         start_time:         to24h(pick('startTime', 'start_time'))         || prev.start_time,
         end_time:           to24h(pick('endTime', 'end_time'))             || prev.end_time,
@@ -217,7 +246,7 @@ export default function PublishEventPage() {
         created_by: user.id,
         event_name: form.event_name.trim(),
         description: form.description.trim(),
-        category: form.category.trim() || null,
+        category: cleanCategory(form.category) || null,
         event_date: form.event_date,
         start_time: form.start_time,
         end_time: form.end_time,
@@ -344,13 +373,29 @@ export default function PublishEventPage() {
                 />
               </Field>
 
+              {/* Category = checkboxes from fixed list */}
               <Field label="Category">
-                <input
-                  value={form.category}
-                  onChange={e => update('category', e.target.value)}
-                  placeholder="e.g. Workshop, Talk, Competition"
-                  className={INPUT_CLS}
-                />
+                <div className="rounded-lg border border-[#E3DEE0] bg-white p-3">
+                  <div className="flex flex-wrap gap-2">
+                    {ALLOWED_CATEGORIES.map(cat => {
+                      const active = selectedCategories.includes(cat);
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => toggleCategory(cat)}
+                          className={`rounded-full border px-3 py-1 text-xs font-semibold cursor-pointer transition-colors ${
+                            active
+                              ? 'border-[#7A1F3D] bg-[#7A1F3D] text-white'
+                              : 'border-[#E3DEE0] bg-white text-[#1F1A1C] hover:bg-[#FAF3F6]'
+                          }`}
+                        >
+                          {cat}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </Field>
 
               <Field label="Date *" error={errors.event_date}>
