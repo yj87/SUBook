@@ -89,6 +89,7 @@ Return ONLY valid JSON with this exact shape:
   "eventName": "string or null",
   "category": "string or null",
   "eventDate": "YYYY-MM-DD or null",
+  "endDate": "YYYY-MM-DD or null",
   "startTime": "HH:MM or null",
   "endTime": "HH:MM or null",
   "venue": "string or null",
@@ -110,7 +111,10 @@ WHAT DOES NOT COUNT:
 STRICT EXTRACTION RULES:
 - Only return a value if it is EXPLICITLY PRINTED on the poster.
 - NEVER invent or fill default values. If not printed, return null.
-- eventDate → YYYY-MM-DD; null if unclear.
+- eventDate / endDate → YYYY-MM-DD; null if unclear.
+  * If the poster shows ONE date (e.g. "12 Dec 2026"), set eventDate = that date and endDate = the SAME date.
+  * If the poster shows a RANGE (e.g. "15–17 Dec 2026", "15 Dec 2026 – 17 Dec 2026", "15 to 17 Dec 2026"), set eventDate = start date and endDate = end date.
+  * If only a start date is printed and no range, set endDate = eventDate.
 - startTime / endTime → 24-hour HH:MM; null if unclear.
 - expectedAttendees → integer. "≈ 50" → 50. If not printed, null.
 - registrationLink → only if printed. null otherwise.
@@ -120,13 +124,12 @@ STRICT EXTRACTION RULES:
 - reason → if isEventPoster=false, short sentence describing what the image is.
 
 CATEGORY RULE (VERY IMPORTANT):
-- The category field MUST be chosen ONLY from this fixed list:
+- The category field MUST be exactly ONE string from this fixed list:
   ["Leadership", "Award", "Career", "Academic", "Volunteer", "Cultural", "Entrepreneurship", "Sport", "Innovation"].
-- Pick the 1–3 most relevant categories from the list based on the poster's title, description, and theme.
-- If the poster already prints a category/tag, map it to the closest category from the fixed list.
-- Return the chosen categories as a single comma-separated string, e.g. "Innovation, Academic".
-- NEVER return any category outside the list.
-- If no category can be reasonably inferred, return null.
+- Choose the SINGLE most relevant category based on the poster's title, description, and theme.
+- IGNORE any category/tag printed on the poster that is NOT in the list above.
+- Return ONLY ONE string, not a comma-separated list.
+- If no category from the fixed list fits at all, return null.
 
 If isEventPoster=false, ALL extraction fields must be null.`;
 
@@ -173,7 +176,7 @@ router.post('/api/ocr', upload.single('file'), async (req, res) => {
   }
 });
 
-// ── Mode 2: re-extract from URL (approval letter OR event poster) ────
+// ── Mode 2: re-extract from URL ──────────────────────────────────────
 router.post('/api/ocr-from-url', async (req, res) => {
   const t0 = Date.now();
   const { url, mode } = req.body || {};

@@ -14,8 +14,9 @@ const ALLOWED_CATEGORIES = [
 const EMPTY_FORM = {
   event_name: '',
   description: '',
-  category: '',          // stored as comma-separated string
+  category: '',
   event_date: '',
+  end_date: '',
   start_time: '',
   end_time: '',
   location: '',
@@ -27,17 +28,22 @@ const EMPTY_FORM = {
 const INPUT_CLS =
   'w-full h-10 rounded-lg border border-[#E3DEE0] bg-white px-3 text-[13px] text-[#1F1A1C] outline-none transition-colors focus:border-[#7A1F3D]';
 
-// Keep only categories from the allowed list; de-dupe.
 function cleanCategory(raw) {
   if (!raw) return '';
-  const parts = String(raw)
-    .split(/[,/]/)
-    .map(s => s.trim())
-    .filter(Boolean);
-  const matched = parts
-    .map(p => ALLOWED_CATEGORIES.find(c => c.toLowerCase() === p.toLowerCase()))
-    .filter(Boolean);
-  return [...new Set(matched)].join(', ');
+  const parts = String(raw).split(/[,/|]/).map(s => s.trim()).filter(Boolean);
+  for (const p of parts) {
+    const match = ALLOWED_CATEGORIES.find(c => c.toLowerCase() === p.toLowerCase());
+    if (match) return match;
+  }
+  return '';
+}
+
+function isValidContact(v) {
+  if (!v) return false;
+  const s = String(v).trim();
+  const emailRe = /^\S+@\S+\.\S+$/;
+  const phoneRe = /^[+\d][\d\s\-()]{6,}$/;
+  return emailRe.test(s) || phoneRe.test(s);
 }
 
 export default function PublishEventPage() {
@@ -58,17 +64,6 @@ export default function PublishEventPage() {
   const update = (k, v) => {
     setForm(prev => ({ ...prev, [k]: v }));
     if (errors[k]) setErrors(prev => ({ ...prev, [k]: '' }));
-  };
-
-  const selectedCategories = form.category
-    ? form.category.split(',').map(s => s.trim()).filter(Boolean)
-    : [];
-
-  const toggleCategory = (cat) => {
-    const current = new Set(selectedCategories);
-    if (current.has(cat)) current.delete(cat);
-    else current.add(cat);
-    update('category', [...current].join(', '));
   };
 
   const toISO = (d) => {
@@ -139,7 +134,6 @@ export default function PublishEventPage() {
       const extracted = await res.json();
       console.log('[OCR poster raw]', extracted);
 
-      // Reject non-event posters
       if (extracted?.isEventPoster === false) {
         setOcrError(
           extracted.reason
@@ -161,6 +155,7 @@ export default function PublishEventPage() {
       const usefulFields = [
         pick('eventName', 'event_name', 'title'),
         pick('eventDate', 'event_date'),
+        pick('endDate', 'end_date'),
         pick('startTime', 'start_time'),
         pick('endTime', 'end_time'),
         pick('venue', 'location'),
@@ -183,19 +178,27 @@ export default function PublishEventPage() {
       const attendeesRaw = pick('expectedAttendees', 'expected_attendees', 'attendees');
       const attendeesNum = attendeesRaw ? Number(String(attendeesRaw).replace(/[^\d]/g, '')) : 0;
 
-      setForm(prev => ({
-        ...prev,
-        event_name:         pick('eventName', 'event_name', 'title')       || prev.event_name,
-        category:           cleanCategory(pick('category'))                || prev.category,
-        event_date:         toISO(pick('eventDate', 'event_date'))         || prev.event_date,
-        start_time:         to24h(pick('startTime', 'start_time'))         || prev.start_time,
-        end_time:           to24h(pick('endTime', 'end_time'))             || prev.end_time,
-        location:           pick('venue', 'location')                      || prev.location,
-        description:        pick('description', 'eventPurpose')            || prev.description,
-        contact_email:      pick('contact', 'contact_email', 'email')      || prev.contact_email,
-        expected_attendees: attendeesNum > 0 ? attendeesNum : prev.expected_attendees,
-        registration_link:  pick('registrationLink', 'registration_link')  || prev.registration_link,
-      }));
+      const startDateRaw = pick('eventDate', 'event_date', 'date', 'startDate', 'start_date');
+      const endDateRaw   = pick('endDate', 'end_date', 'dateEnd', 'date_end');
+
+      setForm(prev => {
+        const startDate = toISO(startDateRaw) || prev.event_date;
+        const endDate   = toISO(endDateRaw)   || startDate || prev.end_date;
+        return {
+          ...prev,
+          event_name:         pick('eventName', 'event_name', 'title')       || prev.event_name,
+          category:           cleanCategory(pick('category'))                || prev.category,
+          event_date:         startDate,
+          end_date:           endDate,
+          start_time:         to24h(pick('startTime', 'start_time'))         || prev.start_time,
+          end_time:           to24h(pick('endTime', 'end_time'))             || prev.end_time,
+          location:           pick('venue', 'location')                      || prev.location,
+          description:        pick('description', 'eventPurpose')            || prev.description,
+          contact_email:      pick('contact', 'contact_email', 'email')      || prev.contact_email,
+          expected_attendees: attendeesNum > 0 ? attendeesNum : prev.expected_attendees,
+          registration_link:  pick('registrationLink', 'registration_link')  || prev.registration_link,
+        };
+      });
       setOcrStatus('done');
     } catch (err) {
       setOcrError(err.message);
@@ -208,15 +211,20 @@ export default function PublishEventPage() {
     if (!form.event_name.trim()) e.event_name = 'Required';
     if (!form.description.trim() || form.description.length < 10)
       e.description = 'Min 10 characters';
+    if (!form.category) e.category = 'Required';
     if (!form.event_date) e.event_date = 'Required';
+    if (!form.end_date) e.end_date = 'Required';
+    if (form.event_date && form.end_date && form.end_date < form.event_date)
+      e.end_date = 'End date must be on or after start date';
     if (!form.start_time) e.start_time = 'Required';
     if (!form.end_time) e.end_time = 'Required';
     if (form.start_time && form.end_time && form.end_time <= form.start_time)
       e.end_time = 'End time must be after start time';
+    if (!form.location.trim()) e.location = 'Required';
+    if (!form.contact_email.trim()) e.contact_email = 'Required';
+    else if (!isValidContact(form.contact_email)) e.contact_email = 'Enter a valid email or phone number';
     if (form.registration_link && !/^https?:\/\/.+\..+/.test(form.registration_link))
       e.registration_link = 'Must be a valid URL';
-    if (form.contact_email && !/^\S+@\S+\.\S+$/.test(form.contact_email))
-      e.contact_email = 'Invalid email';
     if (form.expected_attendees && Number(form.expected_attendees) < 1)
       e.expected_attendees = 'Must be positive';
 
@@ -248,13 +256,14 @@ export default function PublishEventPage() {
         description: form.description.trim(),
         category: cleanCategory(form.category) || null,
         event_date: form.event_date,
+        end_date: form.end_date,
         start_time: form.start_time,
         end_time: form.end_time,
-        location: form.location.trim() || null,
+        location: form.location.trim(),
         expected_attendees: form.expected_attendees ? Number(form.expected_attendees) : null,
         poster_url: posterUrl || null,
         registration_link: form.registration_link.trim() || null,
-        contact_email: form.contact_email.trim() || null,
+        contact_email: form.contact_email.trim(),
         activity_status: 'Upcoming',
       };
 
@@ -373,36 +382,45 @@ export default function PublishEventPage() {
                 />
               </Field>
 
-              {/* Category = checkboxes from fixed list */}
-              <Field label="Category">
-                <div className="rounded-lg border border-[#E3DEE0] bg-white p-3">
-                  <div className="flex flex-wrap gap-2">
-                    {ALLOWED_CATEGORIES.map(cat => {
-                      const active = selectedCategories.includes(cat);
-                      return (
-                        <button
-                          key={cat}
-                          type="button"
-                          onClick={() => toggleCategory(cat)}
-                          className={`rounded-full border px-3 py-1 text-xs font-semibold cursor-pointer transition-colors ${
-                            active
-                              ? 'border-[#7A1F3D] bg-[#7A1F3D] text-white'
-                              : 'border-[#E3DEE0] bg-white text-[#1F1A1C] hover:bg-[#FAF3F6]'
-                          }`}
-                        >
-                          {cat}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+              <Field label="Category *" error={errors.category}>
+                <select
+                  value={form.category}
+                  onChange={e => update('category', e.target.value)}
+                  className={INPUT_CLS}
+                >
+                  <option value="">Select category…</option>
+                  {ALLOWED_CATEGORIES.map(cat => (
+                    <option key={cat} value={cat}>{cat}</option>
+                  ))}
+                </select>
+                {!form.category && ocrStatus === 'done' && (
+                  <p className="mt-1 text-xs text-[#8A6D00]">
+                    AI couldn't match a category. Please pick one manually.
+                  </p>
+                )}
               </Field>
 
-              <Field label="Date *" error={errors.event_date}>
+              <Field label="Start Date *" error={errors.event_date}>
                 <input
                   type="date"
                   value={form.event_date}
-                  onChange={e => update('event_date', e.target.value)}
+                  onChange={e => {
+                    const v = e.target.value;
+                    update('event_date', v);
+                    if (!form.end_date || form.end_date === form.event_date) {
+                      update('end_date', v);
+                    }
+                  }}
+                  className={INPUT_CLS}
+                />
+              </Field>
+
+              <Field label="End Date *" error={errors.end_date}>
+                <input
+                  type="date"
+                  value={form.end_date}
+                  min={form.event_date || undefined}
+                  onChange={e => update('end_date', e.target.value)}
                   className={INPUT_CLS}
                 />
               </Field>
@@ -425,7 +443,7 @@ export default function PublishEventPage() {
                 />
               </Field>
 
-              <Field label="Venue / Location">
+              <Field label="Venue / Location *" error={errors.location}>
                 <input
                   value={form.location}
                   onChange={e => update('location', e.target.value)}
@@ -434,11 +452,11 @@ export default function PublishEventPage() {
                 />
               </Field>
 
-              <Field label="Contact Email" error={errors.contact_email}>
+              <Field label="Contact (Email or Phone) *" error={errors.contact_email}>
                 <input
                   value={form.contact_email}
                   onChange={e => update('contact_email', e.target.value)}
-                  placeholder="club@utm.my"
+                  placeholder="club@utm.my or +60 12-345 6789"
                   className={INPUT_CLS}
                 />
               </Field>
