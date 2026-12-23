@@ -7,8 +7,17 @@ import ProfileModal from '../components/ProfileModal';
 const API = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
 const ALLOWED_CATEGORIES = [
-  'Leadership', 'Award', 'Career', 'Academic', 'Volunteer', 'Donation',
-  'Cultural', 'Sustainability', 'Entrepreneurship', 'Sport', 'Innovation',
+  'Career',
+  'Award',
+  'Sport',
+  'Innovation',
+  'Cultural',
+  'Academic',
+  'Volunteer',
+  'Entrepreneurship',
+  'Sustainability',
+  'Donation',
+  'Leadership',
 ];
 
 const EMPTY_FORM = {
@@ -240,18 +249,7 @@ export default function PublishEventPage() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error('Not signed in');
 
-      const { data: club, error: clubErr } = await supabase
-        .from('clubs')
-        .select('club_id')
-        .eq('representative_id', user.id)
-        .maybeSingle();
-
-      if (clubErr) throw clubErr;
-      if (!club?.club_id) throw new Error('Your account is not linked to a club.');
-
       const payload = {
-        club_id: club.club_id,
-        created_by: user.id,
         event_name: form.event_name.trim(),
         description: form.description.trim(),
         category: cleanCategory(form.category) || null,
@@ -267,8 +265,10 @@ export default function PublishEventPage() {
         activity_status: 'Upcoming',
       };
 
-      const { error } = await supabase.from('events').insert(payload);
-      if (error) throw error;
+      // Secure RPC: resolves club_id from auth.uid() inside the DB
+      // and inserts into events without exposing clubs.representative_id
+      const { error: rpcErr } = await supabase.rpc('publish_club_event', { payload });
+      if (rpcErr) throw rpcErr;
 
       navigate('/club/events');
     } catch (err) {
