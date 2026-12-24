@@ -69,4 +69,36 @@ describe('BlockSlotModal', () => {
     open({ loadBlocks: vi.fn().mockRejectedValue(new Error('x')) });
     expect(await screen.findByText('Unable to load blocked slots.')).toBeTruthy();
   });
+
+  describe('reopening', () => {
+    const block = { block_id: '1', start_time: '2099-01-05T10:00:00+08:00', end_time: '2099-01-05T12:00:00+08:00', reason: 'Painting', venues: { venue_name: 'Gym' } };
+    const click = (name) => fireEvent.click(screen.getByRole('button', { name }));
+
+    it('asks first, then reopens and refreshes the list', async () => {
+      const onReopen = vi.fn().mockResolvedValue();
+      open({ onReopen, loadBlocks: vi.fn().mockResolvedValueOnce([block]).mockResolvedValue([]) });
+      await screen.findByText('Painting');
+      click(/^Reopen Gym/);
+      expect(onReopen).not.toHaveBeenCalled();
+      click('Yes, reopen');
+      await waitFor(() => expect(onReopen).toHaveBeenCalledWith('1'));
+      expect(await screen.findByText('No upcoming blocked slots.')).toBeTruthy();
+      expect(screen.getByRole('status').textContent).toMatch(/Gym.*open/);
+    });
+    it('does nothing when cancelled', async () => {
+      const onReopen = vi.fn();
+      open({ onReopen, loadBlocks: vi.fn().mockResolvedValue([block]) });
+      await screen.findByText('Painting');
+      click(/^Reopen Gym/); click('Cancel');
+      expect(onReopen).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: /^Reopen Gym/ })).toBeTruthy();
+    });
+    it('shows why it failed and keeps the slot listed', async () => {
+      open({ onReopen: vi.fn().mockRejectedValue(new Error('Server is down')), loadBlocks: vi.fn().mockResolvedValue([block]) });
+      await screen.findByText('Painting');
+      click(/^Reopen Gym/); click('Yes, reopen');
+      expect((await screen.findByRole('alert')).textContent).toContain('Server is down');
+      expect(screen.getByText('Painting')).toBeTruthy();
+    });
+  });
 });

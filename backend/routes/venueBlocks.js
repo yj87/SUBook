@@ -153,4 +153,28 @@ router.post('/', requireMPPAdmin, async (req, res) => {
   }
 });
 
+// DELETE /api/venue-blocks/:blockId
+// MPP admin reopens a blocked slot. Blocks that have ended are kept as a record.
+router.delete('/:blockId', requireMPPAdmin, async (req, res) => {
+  const { blockId } = req.params;
+  if (!UUID_PATTERN.test(blockId)) return fail(res, 400, 'Valid block ID is required.');
+
+  try {
+    const { data: block, error } = await supabase
+      .from('venue_blocks')
+      .delete()
+      .eq('block_id', blockId)
+      .gt('end_time', new Date().toISOString())
+      .select('block_id')
+      .maybeSingle();
+    if (error) throw error;
+    if (!block) return fail(res, 404, 'This slot is already open, or the block has ended.');
+
+    return res.status(200).json({ success: true });
+  } catch (error) {
+    console.error('Reopen slot error:', error?.message || error);
+    return fail(res, 500, 'Unable to reopen this slot. Please try again.');
+  }
+});
+
 export default router;

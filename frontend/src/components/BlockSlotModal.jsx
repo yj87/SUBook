@@ -9,8 +9,9 @@ const formatHour = (hour) => `${hour % 12 || 12}:00 ${hour % 24 >= 12 ? 'PM' : '
 const hoursBetween = (first, last) => Array.from({ length: last - first + 1 }, (_, index) => first + index);
 
 // loadBlocks returns the recorded blocks that have not ended yet.
+// onReopen removes one block by its id.
 // onBlock saves the block. It rejects with an Error, which may carry the `conflicts` (bookings) in the way.
-export default function BlockSlotModal({ venues, initialVenueId = '', loadBlocks, onBlock, onClose }) {
+export default function BlockSlotModal({ venues, initialVenueId = '', loadBlocks, onBlock, onReopen, onClose }) {
   const [venueId, setVenueId] = useState(initialVenueId);
   const [date, setDate] = useState('');
   const [wholeDay, setWholeDay] = useState(false);
@@ -21,8 +22,11 @@ export default function BlockSlotModal({ venues, initialVenueId = '', loadBlocks
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState('');
   const [records, setRecords] = useState({ state: 'loading', blocks: [] });
-  // Goes up after each new block, so the list below loads again.
+  // Goes up after each block or reopen, so the list below loads again.
   const [savedCount, setSavedCount] = useState(0);
+  // The list entry being reopened: { blockId, state: 'confirm' | 'saving' | 'error', message }
+  const [reopening, setReopening] = useState(null);
+  const [reopened, setReopened] = useState('');
 
   useEffect(() => {
     if (!loadBlocks) return undefined;
@@ -44,6 +48,7 @@ export default function BlockSlotModal({ venues, initialVenueId = '', loadBlocks
     event.preventDefault();
     if (saving) return;
     setSuccess('');
+    setReopened('');
     if (!venueId || !date || !reason.trim()) {
       setError({ message: 'Choose a venue and date, and enter a reason.' });
       return;
@@ -69,6 +74,53 @@ export default function BlockSlotModal({ venues, initialVenueId = '', loadBlocks
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleReopen = async (block) => {
+    setSuccess('');
+    setReopened('');
+    setReopening({ blockId: block.block_id, state: 'saving' });
+    try {
+      await onReopen(block.block_id);
+      setReopening(null);
+      setReopened(`${block.venues?.venue_name || 'Venue'} is open again on ${formatDate(block.start_time)}, ${formatTime(block.start_time)} – ${formatTime(block.end_time)}.`);
+      setSavedCount((count) => count + 1);
+    } catch (reopenError) {
+      setReopening({ blockId: block.block_id, state: 'error', message: reopenError?.message || 'Unable to reopen this slot.' });
+    }
+  };
+
+  // Confirm first: users can book the slot once it is open.
+  const renderReopen = (block) => {
+    const current = reopening?.blockId === block.block_id ? reopening : null;
+    if (!current) {
+      return (
+        <button
+          type="button"
+          disabled={reopening?.state === 'saving'}
+          onClick={() => setReopening({ blockId: block.block_id, state: 'confirm' })}
+          aria-label={`Reopen ${block.venues?.venue_name || 'venue'}, ${formatDate(block.start_time)}, ${formatTime(block.start_time)}`}
+          className="mt-2 cursor-pointer rounded-lg border border-[#7A1F3D] px-3 py-1.5 text-xs font-semibold text-[#7A1F3D] disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          Reopen
+        </button>
+      );
+    }
+    const busy = current.state === 'saving';
+    return (
+      <div className="mt-2">
+        {current.state === 'error' && <p role="alert" className="mb-2 text-xs text-red-700">{current.message}</p>}
+        <p className="text-xs font-semibold">Reopen this slot for booking?</p>
+        <div className="mt-2 flex gap-2">
+          <button type="button" disabled={busy} onClick={() => handleReopen(block)} className="cursor-pointer rounded-lg bg-[#7A1F3D] px-3 py-1.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">
+            {busy ? 'Reopening…' : 'Yes, reopen'}
+          </button>
+          <button type="button" disabled={busy} onClick={() => setReopening(null)} className="cursor-pointer rounded-lg border border-[#E3DEE0] px-3 py-1.5 text-xs font-semibold text-[#6B6468] disabled:cursor-not-allowed disabled:opacity-50">
+            Cancel
+          </button>
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -155,6 +207,7 @@ export default function BlockSlotModal({ venues, initialVenueId = '', loadBlocks
         {loadBlocks && (
           <div className="mt-5 border-t border-[#EEE8EA] pt-4">
             <h3 className="text-xs font-bold uppercase tracking-wide text-[#7A1F3D]">Upcoming blocked slots</h3>
+            {reopened && <p role="status" className="mt-3 rounded-lg bg-[#CDEFD6] p-3 text-sm font-semibold text-[#17703A]">{reopened}</p>}
             {records.state === 'loading' && <p className="mt-3 text-sm text-[#6B6468]">Loading…</p>}
             {records.state === 'error' && <p className="mt-3 text-sm text-red-700">Unable to load blocked slots.</p>}
             {records.state === 'ready' && records.blocks.length === 0 && <p className="mt-3 text-sm text-[#6B6468]">No upcoming blocked slots.</p>}
@@ -166,6 +219,7 @@ export default function BlockSlotModal({ venues, initialVenueId = '', loadBlocks
                     <p className="text-xs text-[#6B6468]">{`${formatDate(block.start_time)}, ${formatTime(block.start_time)} – ${formatTime(block.end_time)}`}</p>
                     <p className="mt-1 break-words">{block.reason}</p>
                     {block.profiles?.full_name && <p className="mt-1 text-xs text-[#6B6468]">{`Blocked by ${block.profiles.full_name}`}</p>}
+                    {onReopen && renderReopen(block)}
                   </li>
                 ))}
               </ul>
