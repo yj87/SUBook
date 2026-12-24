@@ -397,7 +397,19 @@ async function requireBookingUser(req, res, next) {
       });
     }
 
-    req.bookingProfile = profile;
+    let clubId = null;
+    if (profile.role === 'club_representative') {
+      const { data: club, error: clubErr } = await supabase
+        .from('clubs')
+        .select('club_id')
+        .eq('representative_id', profile.profile_id)
+        .maybeSingle();
+
+      if (clubErr) throw clubErr;
+      clubId = club?.club_id ?? null;
+    }
+
+    req.bookingProfile = { ...profile, club_id: clubId };
     next();
   } catch (error) {
     console.error('Booking authentication error:', error);
@@ -475,6 +487,13 @@ router.post(
         return res.status(400).json({
           success: false,
           error: 'Invalid clubId',
+        });
+      }
+
+      if (req.bookingProfile.role === 'club_representative' && !req.bookingProfile.club_id) {
+        return res.status(400).json({
+          success: false,
+          error: 'No club is linked to your account. Please contact an MPP admin.',
         });
       }
 
@@ -681,7 +700,7 @@ router.post(
           .from('bookings')
           .insert({
             profile_id: req.bookingProfile.profile_id,
-            club_id: null,
+            club_id: req.bookingProfile.club_id,
             venue_id: venueId,
             booking_type: bookingType,
             event_name:

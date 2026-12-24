@@ -47,46 +47,76 @@ export default function BookingHistory() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
 
-  useEffect(() => {
-    let cancelled = false;
+useEffect(() => {
+  let cancelled = false;
 
-    (async () => {
-      try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) throw new Error('Not signed in');
+  (async () => {
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error('Not signed in');
 
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('role')
-          .eq('profile_id', user.id)
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('role')
+        .eq('profile_id', user.id)
+        .maybeSingle();
+
+      const userRole = profile?.role || 'student';
+      if (!cancelled) setRole(userRole);
+
+      // ── Role-aware filter ────────────────────────────────────────
+      // Students see only bookings they created (profile_id).
+      // Club reps see all bookings for their club (club_id), matching
+      // the Club Dashboard. This avoids hiding bookings when the rep
+      // changes or when the booking was made by another club member.
+      const baseSelect = `
+        booking_id, booking_ref, booking_type,
+        event_name, purpose, start_time, end_time,
+        expected_attendees, status,
+        quoted_rate, quoted_deposit, submitted_at,
+        payment_exempt,
+        venues ( venue_name )
+      `;
+
+      let query = supabase
+        .from('bookings')
+        .select(baseSelect)
+        .order('submitted_at', { ascending: false });
+
+      if (userRole === 'club_representative') {
+        const { data: club, error: clubErr } = await supabase
+          .from('clubs')
+          .select('club_id')
+          .eq('representative_id', user.id)
           .maybeSingle();
 
-        if (!cancelled && profile?.role) setRole(profile.role);
+        if (clubErr) throw clubErr;
 
-        const { data, error: qErr } = await supabase
-          .from('bookings')
-          .select(`
-            booking_id, booking_ref, booking_type,
-            event_name, purpose, start_time, end_time,
-            expected_attendees, status,
-            quoted_rate, quoted_deposit, submitted_at,
-            payment_exempt,
-            venues ( venue_name )
-          `)
-          .eq('profile_id', user.id)
-          .order('submitted_at', { ascending: false });
-
-        if (qErr) throw qErr;
-        if (!cancelled) setBookings(data || []);
-      } catch (err) {
-        if (!cancelled) setError(err.message);
-      } finally {
-        if (!cancelled) setLoading(false);
+        if (club?.club_id) {
+          // Show every booking for this club — including ones created
+          // by a previous rep.
+          query = query.eq('club_id', club.club_id);
+        } else {
+          // Rep has no linked club → fall back to personal bookings only
+          query = query.eq('profile_id', user.id);
+        }
+      } else {
+        // Students (and any other non-rep role) → personal bookings only
+        query = query.eq('profile_id', user.id);
       }
-    })();
 
-    return () => { cancelled = true; };
-  }, []);
+      const { data, error: qErr } = await query;
+      if (qErr) throw qErr;
+      if (!cancelled) setBookings(data || []);
+    } catch (err) {
+      if (!cancelled) setError(err.message);
+    } finally {
+      if (!cancelled) setLoading(false);
+    }
+  })();
+
+  return () => { cancelled = true; };
+}, []);
 
   const stats = {
     total: bookings.length,
