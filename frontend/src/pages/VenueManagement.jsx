@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import MPPSidebar from '../components/MPPSidebar';
 import ProfileModal from '../components/ProfileModal';
 import { supabase } from '../supabaseClient';
@@ -95,46 +95,64 @@ export default function M14VenueManagement() {
   const [selectedVenue, setSelectedVenue] = useState(null);
   const [toast, setToast] = useState(null);
 
+  // Refs so the realtime callback always sees the latest values without
+  // re-subscribing on every state change.
+  const selectedVenueRef = useRef(null);
+  useEffect(() => { selectedVenueRef.current = selectedVenue; }, [selectedVenue]);
+
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
     setTimeout(() => setToast(null), 3000);
+  };
+
+  // ── Loaders (split so realtime can refresh one slice at a time) ──
+  const loadVenues = async () => {
+    const venuesRes = await fetch(`${API}/api/venues`);
+    const venuesBody = await venuesRes.json();
+    if (!venuesRes.ok) throw new Error(venuesBody.error || 'Unable to load venues');
+    setVenues(venuesBody.data || []);
+  };
+
+  const loadUpcomingBookings = async () => {
+    const nowIso = new Date().toISOString();
+    const { data: upcoming, error: upErr } = await supabase
+      .from('bookings')
+      .select('booking_id, venue_id, start_time, end_time, status, booking_ref')
+      .eq('status', 'confirmed')
+      .gt('end_time', nowIso);
+    if (upErr) throw upErr;
+
+    const grouped = {};
+    for (const b of upcoming || []) {
+      if (!grouped[b.venue_id]) grouped[b.venue_id] = [];
+      grouped[b.venue_id].push(b);
+    }
+    setUpcomingByVenue(grouped);
+  };
+
+  const loadOpenBlocks = async () => {
+    const headers = await adminHeaders();
+    const blocksRes = await fetch(`${API}/api/venue-blocks`, { headers });
+    const blocksBody = await blocksRes.json();
+    if (!blocksRes.ok) throw new Error(blocksBody.error || 'Unable to load blocked slots');
+
+    const blocksGrouped = {};
+    for (const blk of blocksBody.blocks || []) {
+      if (!blocksGrouped[blk.venue_id]) blocksGrouped[blk.venue_id] = [];
+      blocksGrouped[blk.venue_id].push(blk);
+    }
+    setOpenBlocksByVenue(blocksGrouped);
   };
 
   const loadAll = async () => {
     setLoading(true);
     setError('');
     try {
-      const venuesRes = await fetch(`${API}/api/venues`);
-      const venuesBody = await venuesRes.json();
-      if (!venuesRes.ok) throw new Error(venuesBody.error || 'Unable to load venues');
-      setVenues(venuesBody.data || []);
-
-      const nowIso = new Date().toISOString();
-      const { data: upcoming, error: upErr } = await supabase
-        .from('bookings')
-        .select('booking_id, venue_id, start_time, end_time, status, booking_ref')
-        .eq('status', 'confirmed')
-        .gt('end_time', nowIso);
-      if (upErr) throw upErr;
-
-      const grouped = {};
-      for (const b of upcoming || []) {
-        if (!grouped[b.venue_id]) grouped[b.venue_id] = [];
-        grouped[b.venue_id].push(b);
-      }
-      setUpcomingByVenue(grouped);
-
-      const headers = await adminHeaders();
-      const blocksRes = await fetch(`${API}/api/venue-blocks`, { headers });
-      const blocksBody = await blocksRes.json();
-      if (!blocksRes.ok) throw new Error(blocksBody.error || 'Unable to load blocked slots');
-
-      const blocksGrouped = {};
-      for (const blk of blocksBody.blocks || []) {
-        if (!blocksGrouped[blk.venue_id]) blocksGrouped[blk.venue_id] = [];
-        blocksGrouped[blk.venue_id].push(blk);
-      }
-      setOpenBlocksByVenue(blocksGrouped);
+      await Promise.all([
+        loadVenues(),
+        loadUpcomingBookings(),
+        loadOpenBlocks(),
+      ]);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -143,6 +161,76 @@ export default function M14VenueManagement() {
   };
 
   useEffect(() => { loadAll(); }, []);
+
+  // ── Realtime subscriptions ───────────────────────────────────────
+  useEffect(() => {
+    let bookingsChannel = null;
+    let blocksChannel = null;
+    let venuesChannel = null;
+    let cancelled = false;
+
+    (async () => {
+      // 1. bookings — new / updated / deleted bookings
+      bookingsChannel = supabase
+        .channel(`vm-bookings-${Math.random().toString(36).slice(2)}`)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'bookings' },
+          async () => {
+            if (cancelled) return;
+            try {
+              await loadUpcomingBookings();
+            } catch (err) {
+              console.error('Realtime bookings refresh failed:', err);
+            }
+          }
+        )
+        .subscribe();
+
+      // 2. venue_blocks — blocks created, reopened, or deleted
+      //    (Express uses the service role, so the change event arrives
+      //    with the table payload; no RLS needed for Realtime itself.)
+      blocksChannel = supabase
+        .channel(`vm-blocks-${Math.random().toString(36).slice(2)}`)
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'venue_blocks' },
+          async () => {
+            if (cancelled) return;
+            try {
+              await loadOpenBlocks();
+            } catch (err) {
+              console.error('Realtime blocks refresh failed:', err);
+            }
+          }
+        )
+        .subscribe();
+
+      // 3. venues — if an admin flips venue_status, the badge updates
+      venuesChannel = supabase
+        .channel(`vm-venues-${Math.random().toString(36).slice(2)}`)
+        .on(
+          'postgres_changes',
+          { event: 'UPDATE', schema: 'public', table: 'venues' },
+          async () => {
+            if (cancelled) return;
+            try {
+              await loadVenues();
+            } catch (err) {
+              console.error('Realtime venues refresh failed:', err);
+            }
+          }
+        )
+        .subscribe();
+    })();
+
+    return () => {
+      cancelled = true;
+      if (bookingsChannel) supabase.removeChannel(bookingsChannel);
+      if (blocksChannel) supabase.removeChannel(blocksChannel);
+      if (venuesChannel) supabase.removeChannel(venuesChannel);
+    };
+  }, []);
 
   const closeSlot = async (venueId, date, startHour, endHour, reason) => {
     const headers = await adminHeaders();
@@ -288,7 +376,7 @@ export default function M14VenueManagement() {
             try {
               await closeSlot(selectedVenue.venue_id, date, startHour, endHour, reason);
               showToast('Slot blocked.');
-              await loadAll();
+              await loadOpenBlocks();
             } catch (err) {
               showToast(err.message, 'error');
             }
@@ -297,7 +385,7 @@ export default function M14VenueManagement() {
             try {
               await reopenBlock(blockId);
               showToast('Slot reopened.');
-              await loadAll();
+              await loadOpenBlocks();
             } catch (err) {
               showToast(err.message, 'error');
             }
