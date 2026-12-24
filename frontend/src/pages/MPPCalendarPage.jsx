@@ -144,7 +144,7 @@ export default function MPPCalendarPage() {
   const reopenSlot = async (blockId) => {
     const { data: { session } } = await supabase.auth.getSession();
     if (!session?.access_token) throw new Error('Your admin session has expired. Please sign in again.');
-    const response = await fetch(`${API_BASE_URL}/api/venue-blocks/${encodeURIComponent(blockId)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${session.access_token}` } });
+    const response = await fetch(`${API_BASE_URL}/api/venue-blocks/${encodeURIComponent(blockId)}/reopen`, { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}` } });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.error || 'Unable to reopen this slot.');
   };
