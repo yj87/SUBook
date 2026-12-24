@@ -186,24 +186,24 @@ export default function ClubDashboard() {
                         {formatDateTime(booking.start_time, booking.end_time)}
                       </td>
                       <td className="py-4">{getStatusBadge(booking.status)}</td>
-                      <td className="py-4 text-right">
-                        <div className="flex flex-wrap justify-end gap-2">
-                          {booking.status === 'approved_awaiting_payment' && (
-                            <button
-                              onClick={() => navigate(`/booking/${booking.booking_id}/payment`)}
-                              className="bg-[#F2B705] text-[#1F1A1C] text-[13px] font-semibold px-4 py-2 rounded-lg hover:bg-yellow-500 transition-colors cursor-pointer"
-                            >
-                              Proceed to Payment
-                            </button>
-                          )}
-                          <button
-                            onClick={() => navigate(`/booking/${booking.booking_id}`)}
-                            className="bg-[#7A1F3D] text-white text-[13px] font-semibold px-4 py-2 rounded-lg hover:bg-[#5c162d] transition-colors cursor-pointer"
-                          >
-                            View Details
-                          </button>
-                        </div>
-                      </td>
+<td className="py-4 align-middle">
+  <div className="flex items-center justify-end gap-2 whitespace-nowrap">
+    {booking.status === 'approved_awaiting_payment' && (
+      <button
+        onClick={() => navigate(`/booking/${booking.booking_id}/payment`)}
+        className="bg-[#F2B705] text-[#1F1A1C] text-[13px] font-semibold px-4 py-2 rounded-lg hover:bg-yellow-500 transition-colors cursor-pointer"
+      >
+        Proceed to Payment
+      </button>
+    )}
+    <button
+      onClick={() => navigate(`/booking/${booking.booking_id}`)}
+      className="bg-[#7A1F3D] text-white text-[13px] font-semibold px-4 py-2 rounded-lg hover:bg-[#5c162d] transition-colors cursor-pointer"
+    >
+      View Details
+    </button>
+  </div>
+</td>
                     </tr>
                   ))
                 )}
