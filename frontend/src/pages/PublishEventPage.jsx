@@ -17,6 +17,7 @@ const EMPTY_FORM = {
   category: '',
   event_date: '',
   end_date: '',
+  registration_close_date: '',
   start_time: '',
   end_time: '',
   location: '',
@@ -86,6 +87,7 @@ export default function PublishEventPage() {
   const [posterUrl, setPosterUrl] = useState('');
   const [ocrStatus, setOcrStatus] = useState('');
   const [ocrError, setOcrError] = useState('');
+  const [ocrMissingCloseDate, setOcrMissingCloseDate] = useState(false);
 
   useEffect(() => {
     if (!isEditMode) return;
@@ -107,7 +109,6 @@ export default function PublishEventPage() {
           const status = data.activity_status || 'Upcoming';
           setEventStatus(status);
 
-          // Past and Cancelled events cannot be edited — redirect to View page
           if (status === 'Past' || status === 'Cancelled') {
             navigate(`/events/${eventId}`, { replace: true });
             return;
@@ -119,6 +120,7 @@ export default function PublishEventPage() {
             category: cleanCategory(data.category) || '',
             event_date: toISO(data.event_date),
             end_date: toISO(data.end_date) || toISO(data.event_date),
+            registration_close_date: toISO(data.registration_close_date),
             start_time: data.start_time ? String(data.start_time).slice(0, 5) : '',
             end_time: data.end_time ? String(data.end_time).slice(0, 5) : '',
             location: data.location || '',
@@ -145,10 +147,12 @@ export default function PublishEventPage() {
   const update = (k, v) => {
     setForm(prev => ({ ...prev, [k]: v }));
     if (errors[k]) setErrors(prev => ({ ...prev, [k]: '' }));
+    if (k === 'registration_close_date' && v) setOcrMissingCloseDate(false);
   };
 
   const handlePosterUpload = async (e) => {
     setOcrError('');
+    setOcrMissingCloseDate(false);
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -218,23 +222,30 @@ export default function PublishEventPage() {
 
       const startDateRaw = pick('eventDate', 'event_date', 'date', 'startDate', 'start_date');
       const endDateRaw   = pick('endDate', 'end_date', 'dateEnd', 'date_end');
+      const closeDateRaw = pick('registrationCloseDate', 'registration_close_date', 'registrationDeadline', 'closeDate');
+
+      const closeDateISO = toISO(closeDateRaw);
+      if (!closeDateISO) {
+        setOcrMissingCloseDate(true);
+      }
 
       setForm(prev => {
         const startDate = toISO(startDateRaw) || prev.event_date;
         const endDate   = toISO(endDateRaw)   || startDate || prev.end_date;
         return {
           ...prev,
-          event_name:         pick('eventName', 'event_name', 'title')       || prev.event_name,
-          category:           cleanCategory(pick('category'))                || prev.category,
-          event_date:         startDate,
-          end_date:           endDate,
-          start_time:         to24h(pick('startTime', 'start_time'))         || prev.start_time,
-          end_time:           to24h(pick('endTime', 'end_time'))             || prev.end_time,
-          location:           pick('venue', 'location')                      || prev.location,
-          description:        pick('description', 'eventPurpose')            || prev.description,
-          contact_email:      pick('contact', 'contact_email', 'email')      || prev.contact_email,
-          expected_attendees: attendeesNum > 0 ? attendeesNum : prev.expected_attendees,
-          registration_link:  pick('registrationLink', 'registration_link')  || prev.registration_link,
+          event_name:               pick('eventName', 'event_name', 'title')       || prev.event_name,
+          category:                 cleanCategory(pick('category'))                || prev.category,
+          event_date:               startDate,
+          end_date:                 endDate,
+          registration_close_date:  closeDateISO                                   || prev.registration_close_date,
+          start_time:               to24h(pick('startTime', 'start_time'))         || prev.start_time,
+          end_time:                 to24h(pick('endTime', 'end_time'))             || prev.end_time,
+          location:                 pick('venue', 'location')                      || prev.location,
+          description:              pick('description', 'eventPurpose')            || prev.description,
+          contact_email:            pick('contact', 'contact_email', 'email')      || prev.contact_email,
+          expected_attendees:       attendeesNum > 0 ? attendeesNum : prev.expected_attendees,
+          registration_link:        pick('registrationLink', 'registration_link')  || prev.registration_link,
         };
       });
       setOcrStatus('done');
@@ -254,10 +265,15 @@ export default function PublishEventPage() {
     if (!form.end_date) e.end_date = 'Required';
     if (form.event_date && form.end_date && form.end_date < form.event_date)
       e.end_date = 'End date must be on or after start date';
+    if (!form.registration_close_date) {
+      e.registration_close_date = 'Required';
+    } else if (form.event_date && form.registration_close_date > form.event_date) {
+      e.registration_close_date = 'Close date must be on or before start date';
+    }
+
     if (!form.start_time) e.start_time = 'Required';
     if (!form.end_time) e.end_time = 'Required';
 
-    // Only compare times when the event starts and ends on the same date
     if (
       form.start_time &&
       form.end_time &&
@@ -295,6 +311,7 @@ export default function PublishEventPage() {
         category: cleanCategory(form.category) || null,
         event_date: form.event_date,
         end_date: form.end_date,
+        registration_close_date: form.registration_close_date,
         start_time: form.start_time,
         end_time: form.end_time,
         location: form.location.trim(),
@@ -433,6 +450,7 @@ export default function PublishEventPage() {
                       setPosterUrl('');
                       setOcrStatus('');
                       setOcrError('');
+                      setOcrMissingCloseDate(false);
                     }}
                     className="text-xs font-semibold text-red-600 hover:underline"
                   >
@@ -484,6 +502,11 @@ export default function PublishEventPage() {
                     <option key={cat} value={cat}>{cat}</option>
                   ))}
                 </select>
+                {!form.category && ocrStatus === 'done' && (
+                  <p className="mt-1 text-xs text-[#8A6D00]">
+                    AI couldn't match a category. Please pick one manually.
+                  </p>
+                )}
               </Field>
 
               <Field label="Start Date *" error={errors.event_date}>
@@ -510,6 +533,23 @@ export default function PublishEventPage() {
                   className={INPUT_CLS}
                 />
               </Field>
+
+              <Field label="Registration Close Date *" error={errors.registration_close_date}>
+                <input
+                  type="date"
+                  value={form.registration_close_date}
+                  max={form.event_date || undefined}
+                  onChange={e => update('registration_close_date', e.target.value)}
+                  className={INPUT_CLS}
+                />
+                {!form.registration_close_date && (ocrStatus === 'done' || ocrMissingCloseDate) && (
+                  <p className="mt-1 text-xs text-[#8A6D00]">
+                    AI couldn't find a registration close date. Please enter it manually.
+                  </p>
+                )}
+              </Field>
+
+              <div className="hidden sm:block" />
 
               <Field label="Start Time *" error={errors.start_time}>
                 <input
@@ -597,7 +637,6 @@ export default function PublishEventPage() {
                   : (isEditMode ? 'Save Changes' : 'Preview & Publish Event')}
               </button>
 
-              {/* Only show Cancel Event if the event is still Upcoming */}
               {isEditMode && eventStatus === 'Upcoming' && (
                 <button
                   type="button"
@@ -617,7 +656,6 @@ export default function PublishEventPage() {
         </div>
       </main>
 
-      {/* Cancel Confirmation Modal */}
       {showCancelModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-sm rounded-xl bg-white p-6 shadow-xl">

@@ -90,6 +90,7 @@ Return ONLY valid JSON with this exact shape:
   "category": "string or null",
   "eventDate": "YYYY-MM-DD or null",
   "endDate": "YYYY-MM-DD or null",
+  "registrationCloseDate": "YYYY-MM-DD or null",
   "startTime": "HH:MM or null",
   "endTime": "HH:MM or null",
   "venue": "string or null",
@@ -111,10 +112,11 @@ WHAT DOES NOT COUNT:
 STRICT EXTRACTION RULES:
 - Only return a value if it is EXPLICITLY PRINTED on the poster.
 - NEVER invent or fill default values. If not printed, return null.
-- eventDate / endDate → YYYY-MM-DD; null if unclear.
-  * If the poster shows ONE date (e.g. "12 Dec 2026"), set eventDate = that date and endDate = the SAME date.
+- eventDate / endDate / registrationCloseDate → YYYY-MM-DD; null if unclear.
+  * If the poster shows ONE event date (e.g. "12 Dec 2026"), set eventDate = that date and endDate = the SAME date.
   * If the poster shows a RANGE (e.g. "15–17 Dec 2026", "15 Dec 2026 – 17 Dec 2026", "15 to 17 Dec 2026"), set eventDate = start date and endDate = end date.
   * If only a start date is printed and no range, set endDate = eventDate.
+  * registrationCloseDate: ONLY extract if the poster explicitly states a registration closing / deadline / last day to register date (e.g. "Register by 10 Dec 2026", "Registration closes 10 Dec 2026", "Closing date: 10/12/2026", "Tarikh tutup: 10 Dis 2026"). If NOT explicitly printed, return null. Do NOT guess and do NOT use eventDate as the close date.
 - startTime / endTime → 24-hour HH:MM; null if unclear.
 - expectedAttendees → integer. "≈ 50" → 50. If not printed, null.
 - registrationLink → only if printed. null otherwise.
