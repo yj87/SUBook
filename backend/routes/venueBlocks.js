@@ -45,6 +45,24 @@ function malaysiaMidnight(date) {
   return utc.getTime() - 8 * HOUR_MS;
 }
 
+// GET /api/venue-blocks
+// Recorded blocks that have not ended yet, soonest first.
+router.get('/', requireMPPAdmin, async (req, res) => {
+  try {
+    const { data: blocks, error } = await supabase
+      .from('venue_blocks')
+      .select('block_id, venue_id, start_time, end_time, reason, created_at, venues (venue_name), profiles (full_name)')
+      .gt('end_time', new Date().toISOString())
+      .order('start_time', { ascending: true });
+    if (error) throw error;
+
+    return res.status(200).json({ success: true, blocks: blocks || [] });
+  } catch (error) {
+    console.error('Blocked slots error:', error?.message || error);
+    return fail(res, 500, 'Unable to load blocked slots.');
+  }
+});
+
 // POST /api/venue-blocks
 // MPP admin blocks a venue for whole hours within one day (8 AM to midnight, Malaysia time).
 router.post('/', requireMPPAdmin, async (req, res) => {
