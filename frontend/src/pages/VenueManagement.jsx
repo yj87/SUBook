@@ -13,7 +13,6 @@ const OPERATING_HOURS_PER_DAY = CLOSING_HOUR - OPENING_HOUR;
 const STATUS_WINDOW_DAYS = 7;
 const HOUR_MS = 3600000;
 
-// Same mapping as VenueCard — keyed by lowercase trimmed venue name
 const photoByVenue = {
   'dance studio': 'Dance Studio.png',
   'seminar hall': 'Seminar Hall.png',
@@ -219,10 +218,10 @@ export default function M14VenueManagement() {
             return (
               <div
                 key={venue.venue_id}
-                className="flex flex-col overflow-hidden rounded-xl border border-[#E3DEE0] bg-white"
+                className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-[#E3DEE0] bg-white"
               >
-                {/* Image header — same as VenueCard */}
-                <div className="h-[100px] shrink-0 bg-[#E9DDE1]">
+                {/* Image header — fixed 2:1 aspect ratio so the box scales with card width */}
+                <div className="aspect-[2/1] w-full shrink-0 bg-[#E9DDE1]">
                   {photo && (
                     <img
                       src={`/venue-images/${photo}`}
@@ -233,7 +232,7 @@ export default function M14VenueManagement() {
                   )}
                 </div>
 
-                <div className="flex flex-1 flex-col p-5">
+                <div className="flex min-w-0 flex-1 flex-col p-5">
                   <h2 className="truncate text-[15px] font-bold text-[#1F1A1C]" title={venue.venue_name}>
                     {venue.venue_name}
                   </h2>
