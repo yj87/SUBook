@@ -21,9 +21,9 @@ const KINDS = {
   blocked: { label: 'Unavailable', dot: 'bg-[#DC2626]', row: 'border-[#F3CFCF] bg-[#FDF0F0]', badge: 'bg-[#F8D0D3] text-[#A12632]' },
 };
 
-const PRIMARY = 'cursor-pointer rounded-lg bg-[#7A1F3D] px-4 py-2.5 text-[13px] font-semibold text-white hover:bg-[#651830] disabled:cursor-not-allowed disabled:opacity-50';
+const PRIMARY = 'cursor-pointer rounded-lg bg-[#7A1F3D] px-2 py-2.5 text-[13px] font-semibold text-white hover:bg-[#651830] disabled:cursor-not-allowed disabled:opacity-50';
 const OUTLINE = 'cursor-pointer rounded-lg border border-[#7A1F3D] bg-white px-4 py-2.5 text-[13px] font-semibold text-[#7A1F3D] hover:bg-[#FAF3F6] disabled:cursor-not-allowed disabled:opacity-50';
-const DISABLED = 'cursor-not-allowed rounded-lg bg-[#E3E3E3] px-4 py-2.5 text-[13px] font-semibold text-[#8A8A8A]';
+const DISABLED = 'cursor-not-allowed rounded-lg bg-[#E3E3E3] px-2 py-2.5 text-[13px] font-semibold text-[#8A8A8A]';
 
 const who = (booking) => booking.profiles?.full_name || 'Unknown requester';
 const what = (booking) => booking.event_name || booking.purpose || 'Booking';
@@ -91,8 +91,8 @@ function Dialog({ title, onCancel, children }) {
   );
 }
 
-function BlockDialog({ summary, initialReason, onConfirm, onCancel }) {
-  const [reason, setReason] = useState(initialReason);
+function BlockDialog({ summary, onConfirm, onCancel }) {
+  const [reason, setReason] = useState(REASONS[0]);
   const [details, setDetails] = useState('');
 
   const confirm = (event) => {
@@ -164,23 +164,13 @@ function Notice({ tone, title, children }) {
 function SlotPanel({ slot, venueName, day, onBlock, onReopen, onReview, onBack }) {
   const isFree = slot.kind === 'available';
   const isBlocked = slot.kind === 'blocked';
-  const [action, setAction] = useState(isBlocked ? 'reopen' : 'block');
   // Selected free slots come as ranges; anything else is a single hour.
   const ranges = slot.ranges || [{ startHour: slot.startHour, endHour: slot.endHour }];
   const severalHours = !isFree && slot.fullEnd - slot.fullStart > 1;
   const fullTime = isFree ? '' : hourRangeLabel(slot.fullStart, slot.fullEnd);
 
-  const actions = [
-    { id: 'available', label: 'Mark slot as Available', enabled: isBlocked },
-    { id: 'unavailable', label: 'Mark slot as Unavailable', enabled: isFree },
-    { id: 'block', label: 'Block slot for maintenance / internal activity', enabled: isFree },
-    { id: 'reopen', label: 'Reopen a previously blocked slot', enabled: isBlocked },
-  ];
-
-  const confirm = () => {
-    if (isBlocked) onReopen();
-    else onBlock({ ranges, initialReason: action === 'unavailable' ? REASONS[2] : REASONS[0], allowPending: slot.kind === 'pending' });
-  };
+  const canBlock = isFree || (slot.kind === 'pending' && !slot.started);
+  const canReopen = isBlocked && !slot.ended;
 
   return (
     <div className="flex h-full flex-col">
@@ -195,21 +185,12 @@ function SlotPanel({ slot, venueName, day, onBlock, onReopen, onReview, onBack }
       </dl>
 
       <div className="mt-5 flex-1">
-        {(isFree || isBlocked) && (
-          <fieldset>
-            <legend className="mb-2 text-xs font-semibold text-[#6B6468]">Choose action</legend>
-            <div className="space-y-2">
-              {actions.map((item) => (
-                <label key={item.id} className={`flex items-center gap-2.5 rounded-lg border px-3 py-2.5 text-xs ${action === item.id ? 'border-[#7A1F3D] bg-[#F7E8ED] font-semibold' : 'border-[#E3DEE0]'} ${item.enabled ? 'cursor-pointer text-[#1F1A1C]' : 'cursor-not-allowed text-[#B8B0B3]'}`}>
-                  <input type="radio" name="slot-action" value={item.id} checked={action === item.id} disabled={!item.enabled} onChange={() => setAction(item.id)} className="accent-[#7A1F3D]" />
-                  {item.label}
-                </label>
-              ))}
-            </div>
-            {isBlocked && <p className="mt-3 break-words text-xs text-[#6B6468]">{describe(slot)}{slot.block.profiles?.full_name ? ` (by ${slot.block.profiles.full_name})` : ''}</p>}
+        {isBlocked && (
+          <>
+            <p className="break-words text-xs text-[#6B6468]">{describe(slot)}{slot.block.profiles?.full_name ? ` (by ${slot.block.profiles.full_name})` : ''}</p>
             {severalHours && <p className="mt-2 text-xs text-[#6B6468]">This hour is part of a longer block. Reopening it reopens the whole block, {fullTime}.</p>}
-            {isBlocked && slot.ended && <p className="mt-2 text-xs text-[#6B6468]">This block has already ended.</p>}
-          </fieldset>
+            {slot.ended && <p className="mt-2 text-xs text-[#6B6468]">This block has already ended.</p>}
+          </>
         )}
 
         {slot.kind === 'booked' && (
@@ -221,10 +202,6 @@ function SlotPanel({ slot, venueName, day, onBlock, onReopen, onReview, onBack }
               {slot.booking.booking_ref && <p>Reference: {slot.booking.booking_ref}</p>}
               <p>Approved and confirmed bookings are locked and cannot be modified directly.</p>
             </Notice>
-            <div className="mt-4 grid grid-cols-2 gap-3">
-              <button type="button" disabled className={DISABLED}>Block Slot</button>
-              <button type="button" disabled className={DISABLED}>Reopen Slot</button>
-            </div>
             <p className="mt-2 text-[11px] text-[#6B6468]">Block / reopen is disabled for booked slots.</p>
           </>
         )}
@@ -243,14 +220,11 @@ function SlotPanel({ slot, venueName, day, onBlock, onReopen, onReview, onBack }
         )}
       </div>
 
-      {slot.kind === 'booked' ? (
-        <button type="button" onClick={onBack} className={`mt-6 w-full ${OUTLINE}`}>Back</button>
-      ) : (
-        <div className="mt-6 grid grid-cols-[2fr_1fr] gap-3">
-          <button type="button" onClick={confirm} disabled={isBlocked ? slot.ended : slot.kind === 'pending' && slot.started} className={PRIMARY}>Confirm</button>
-          <button type="button" onClick={onBack} className={OUTLINE}>Back</button>
-        </div>
-      )}
+      <div className="mt-6 grid grid-cols-2 gap-3">
+        <button type="button" disabled={!canBlock} onClick={() => onBlock({ ranges, allowPending: slot.kind === 'pending' })} className={canBlock ? PRIMARY : DISABLED}>Block Slot</button>
+        <button type="button" disabled={!canReopen} onClick={onReopen} className={canReopen ? PRIMARY : DISABLED}>Reopen Blocked Slot</button>
+      </div>
+      <button type="button" onClick={onBack} className={`mt-3 w-full ${OUTLINE}`}>Back</button>
     </div>
   );
 }
@@ -565,7 +539,6 @@ export default function ManageVenuePage() {
       {dialog?.type === 'block' && (
         <BlockDialog
           summary={summary(dialog)}
-          initialReason={dialog.initialReason}
           onCancel={() => setDialog(null)}
           onConfirm={(reason) => {
             setDraft({ day: dialog.day, ranges: dialog.ranges, allowPending: dialog.allowPending, reason });
