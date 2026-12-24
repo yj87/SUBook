@@ -76,23 +76,23 @@ export default function ClubDashboard() {
   const getStatusBadge = (status) => {
     switch (status) {
       case 'pending_approval':
-        return <span className="inline-block bg-[#FFF3CD] text-[#8A6D00] text-xs font-semibold px-3 py-1.5 rounded-lg">Pending Approval</span>;
+        return <span className="inline-block bg-[#FFF3CD] text-[#8A6D00] text-xs font-semibold px-3 py-1.5 rounded-lg whitespace-nowrap">Pending Approval</span>;
       case 'approved_awaiting_payment':
-        return <span className="inline-block bg-[#FEE2E2] text-[#991B1B] text-xs font-semibold px-3 py-1.5 rounded-lg">Approved – Awaiting Payment</span>;
+        return <span className="inline-block bg-[#FEE2E2] text-[#991B1B] text-xs font-semibold px-3 py-1.5 rounded-lg whitespace-nowrap">Awaiting Payment</span>;
       case 'payment_submitted':
-        return <span className="inline-block bg-[#E6F4EA] text-[#17703A] text-xs font-semibold px-3 py-1.5 rounded-lg">Payment Submitted</span>;
+        return <span className="inline-block bg-[#E6F4EA] text-[#17703A] text-xs font-semibold px-3 py-1.5 rounded-lg whitespace-nowrap">Payment Submitted</span>;
       case 'confirmed':
-        return <span className="inline-block bg-[#D4F1DC] text-[#17703A] text-xs font-semibold px-3 py-1.5 rounded-lg">Confirmed</span>;
+        return <span className="inline-block bg-[#D4F1DC] text-[#17703A] text-xs font-semibold px-3 py-1.5 rounded-lg whitespace-nowrap">Confirmed</span>;
       case 'rejected':
-        return <span className="inline-block bg-[#FFE5E5] text-[#D32F2F] text-xs font-semibold px-3 py-1.5 rounded-lg">Rejected</span>;
+        return <span className="inline-block bg-[#FFE5E5] text-[#D32F2F] text-xs font-semibold px-3 py-1.5 rounded-lg whitespace-nowrap">Rejected</span>;
       case 'cancelled':
-        return <span className="inline-block bg-gray-200 text-gray-700 text-xs font-semibold px-3 py-1.5 rounded-lg">Cancelled</span>;
+        return <span className="inline-block bg-gray-200 text-gray-700 text-xs font-semibold px-3 py-1.5 rounded-lg whitespace-nowrap">Cancelled</span>;
       case 'expired':
-        return <span className="inline-block bg-gray-200 text-gray-700 text-xs font-semibold px-3 py-1.5 rounded-lg">Expired</span>;
+        return <span className="inline-block bg-gray-200 text-gray-700 text-xs font-semibold px-3 py-1.5 rounded-lg whitespace-nowrap">Expired</span>;
       case 'refunded':
-        return <span className="inline-block bg-[#E5E5E5] text-[#6B6468] text-xs font-semibold px-3 py-1.5 rounded-lg">Refunded</span>;
+        return <span className="inline-block bg-[#E5E5E5] text-[#6B6468] text-xs font-semibold px-3 py-1.5 rounded-lg whitespace-nowrap">Refunded</span>;
       default:
-        return <span className="inline-block bg-gray-200 text-gray-700 text-xs font-semibold px-3 py-1.5 rounded-lg">{status}</span>;
+        return <span className="inline-block bg-gray-200 text-gray-700 text-xs font-semibold px-3 py-1.5 rounded-lg whitespace-nowrap">{status}</span>;
     }
   };
 
@@ -153,63 +153,82 @@ export default function ClubDashboard() {
           </button>
         </div>
 
-        {/* Booking history — all statuses included */}
+        {/* Booking history */}
         <div className="bg-white rounded-xl border border-[#E3DEE0] shadow-sm p-4 md:p-6">
           <h3 className="text-[#1F1A1C] text-lg md:text-xl font-bold mb-4">Booking History</h3>
-
-          <div className="w-full overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[600px]">
-              <thead>
-                <tr className="border-b border-[#E3DEE0]">
-                  <th className="py-3 text-[#1F1A1C] text-sm font-semibold">Event Name</th>
-                  <th className="py-3 text-[#1F1A1C] text-sm font-semibold">Venue</th>
-                  <th className="py-3 text-[#1F1A1C] text-sm font-semibold">Date &amp; Time</th>
-                  <th className="py-3 text-[#1F1A1C] text-sm font-semibold">Status</th>
-                  <th className="py-3 text-[#1F1A1C] text-sm font-semibold text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {loading ? (
-                  <tr><td colSpan="5" className="py-8 text-center text-[#6B6468]">Loading bookings...</td></tr>
-                ) : bookings.length === 0 ? (
-                  <tr><td colSpan="5" className="py-8 text-center text-[#6B6468]">No bookings found for this club.</td></tr>
-                ) : (
-                  bookings.map((booking) => (
-                    <tr key={booking.booking_id} className="border-b border-[#E3DEE0] last:border-0">
-                      <td className="py-4 text-[#1F1A1C] text-sm font-semibold">
-                        {booking.event_name || booking.booking_ref || '—'}
-                      </td>
-                      <td className="py-4 text-[#1F1A1C] text-sm font-semibold">
-                        {booking.venues?.venue_name || 'Unknown Venue'}
-                      </td>
-                      <td className="py-4 text-[#6B6468] text-[13px]">
-                        {formatDateTime(booking.start_time, booking.end_time)}
-                      </td>
-                      <td className="py-4">{getStatusBadge(booking.status)}</td>
-<td className="py-4 align-middle">
-  <div className="flex items-center justify-end gap-2 whitespace-nowrap">
-    {booking.status === 'approved_awaiting_payment' && (
-      <button
-        onClick={() => navigate(`/booking/${booking.booking_id}/payment`)}
-        className="bg-[#F2B705] text-[#1F1A1C] text-[13px] font-semibold px-4 py-2 rounded-lg hover:bg-yellow-500 transition-colors cursor-pointer"
-      >
-        Proceed to Payment
-      </button>
-    )}
-    <button
-      onClick={() => navigate(`/booking/${booking.booking_id}`)}
-      className="bg-[#7A1F3D] text-white text-[13px] font-semibold px-4 py-2 rounded-lg hover:bg-[#5c162d] transition-colors cursor-pointer"
-    >
-      View Details
-    </button>
-  </div>
-</td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+<div className="w-full" style={{ overflowX: 'auto' }}>
+  <table
+    style={{
+      width: '100%',
+      minWidth: '900px',
+      tableLayout: 'fixed',
+      borderCollapse: 'collapse',
+      textAlign: 'left',
+    }}
+  >
+<thead>
+  <tr style={{ borderBottom: '1px solid #E3DEE0' }}>
+    {[
+      { label: 'Event Name', width: '26%' },
+      { label: 'Venue', width: '19%' },
+      { label: 'Date & Time', width: '23%' },
+      { label: 'Status' }, // takes the remaining space
+      { label: 'Action', width: '154px' }, // fits the button
+    ].map(({ label, width }) => (
+      <th key={label} style={{ width, padding: '12px', fontSize: '14px', fontWeight: 600, textAlign: 'left', whiteSpace: 'nowrap' }}>
+        {label}
+      </th>
+    ))}
+  </tr>
+</thead>
+    <tbody>
+      {loading ? (
+        <tr>
+          <td colSpan={5} style={{ padding: '32px 12px', textAlign: 'center', color: '#6B6468' }}>Loading bookings...</td>
+        </tr>
+      ) : bookings.length === 0 ? (
+        <tr>
+          <td colSpan={5} style={{ padding: '32px 12px', textAlign: 'center', color: '#6B6468' }}>No bookings found for this club.</td>
+        </tr>
+      ) : (
+        bookings.map((booking) => (
+          <tr key={booking.booking_id} style={{ borderBottom: '1px solid #E3DEE0' }}>
+            <td style={{ padding: '16px 12px', verticalAlign: 'middle', fontSize: '14px', fontWeight: 600, color: '#1F1A1C' }}>
+              {booking.event_name || booking.booking_ref || '—'}
+            </td>
+            <td style={{ padding: '16px 12px', verticalAlign: 'middle', fontSize: '14px', fontWeight: 600, color: '#1F1A1C' }}>
+              {booking.venues?.venue_name || 'Unknown Venue'}
+            </td>
+            <td style={{ padding: '16px 12px', verticalAlign: 'middle', fontSize: '13px', color: '#6B6468' }}>
+              {formatDateTime(booking.start_time, booking.end_time)}
+            </td>
+            <td style={{ padding: '16px 12px', verticalAlign: 'middle', textAlign: 'left' }}>
+              {getStatusBadge(booking.status)}
+            </td>
+            <td style={{ padding: '16px 12px', verticalAlign: 'middle', textAlign: 'left' }}>
+              <button
+                onClick={() => navigate(`/booking/${booking.booking_id}`)}
+                style={{
+                  backgroundColor: '#7A1F3D',
+                  color: '#fff',
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  padding: '8px 16px',
+                  borderRadius: '8px',
+                  whiteSpace: 'nowrap',
+                  cursor: 'pointer',
+                  border: 'none',
+                }}
+              >
+                View Details
+              </button>
+            </td>
+          </tr>
+        ))
+      )}
+    </tbody>
+  </table>
+</div>
         </div>
       </main>
 
