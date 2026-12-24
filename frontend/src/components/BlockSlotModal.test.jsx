@@ -50,4 +50,23 @@ describe('BlockSlotModal', () => {
     expect(alert.textContent).toContain('SUB-9');
     expect(alert.textContent).toContain('Talk');
   });
+
+  it('lists recorded blocks and refreshes after a new one', async () => {
+    const block = (id, reason) => ({ block_id: id, start_time: '2099-01-05T10:00:00+08:00', end_time: '2099-01-05T12:00:00+08:00', reason, venues: { venue_name: 'Gym' }, profiles: { full_name: 'Jean Wong' } });
+    const loadBlocks = vi.fn().mockResolvedValueOnce([block('1', 'Painting')]).mockResolvedValueOnce([block('1', 'Painting'), block('2', 'Repair')]);
+    open({ loadBlocks });
+    const item = (await screen.findByText('Painting')).closest('li');
+    expect(item.textContent).toContain('Gym');
+    expect(item.textContent).toContain('10:00 AM – 12:00 PM');
+    expect(item.textContent).toContain('Jean Wong');
+    fill(); submit();
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(2));
+  });
+  it('says so when there are no blocks or they cannot be loaded', async () => {
+    open({ loadBlocks: vi.fn().mockResolvedValue([]) });
+    expect(await screen.findByText('No upcoming blocked slots.')).toBeTruthy();
+    cleanup();
+    open({ loadBlocks: vi.fn().mockRejectedValue(new Error('x')) });
+    expect(await screen.findByText('Unable to load blocked slots.')).toBeTruthy();
+  });
 });
