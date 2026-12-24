@@ -295,8 +295,8 @@ const clearSelectionError = () => {
     return 'This day is fully booked. Please choose another date';
   }
 
-  // Some slots reserved but not all
-  const blocked = slots.find((s) => s.status === 'fully booked');
+  // Some slots reserved or blocked by MPP, but not all
+  const blocked = slots.find((s) => s.unavailable || s.reserved);
   if (blocked) {
     return `Not available for full-day booking —— blocked slot starts at ${formatHour(blocked.startHour)}`;
   }

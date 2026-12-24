@@ -5,6 +5,7 @@ import bookingRoutes, { resumeExpirySchedules } from './routes/bookings.js';
 import venueRoutes from './routes/venues.js';
 import ocrRoutes from './routes/ocr.js';
 import paymentRoutes from './routes/payments.js';
+import venueBlockRoutes from './routes/venueBlocks.js';
 import chatRouter from './routes/chat.js';
 
 dotenv.config();
@@ -63,6 +64,7 @@ console.log("Booking Routes loaded:", typeof bookingRoutes);
 console.log("=======================");
 app.use('/api/bookings', bookingRoutes);
 app.use('/api/payments', paymentRoutes);
+app.use('/api/venue-blocks', venueBlockRoutes);
 app.use(chatRouter);
 app.use('/api', venueRoutes);
 app.use(ocrRoutes);
