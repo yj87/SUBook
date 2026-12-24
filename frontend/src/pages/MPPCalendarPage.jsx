@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import MPPSidebar from '../components/MPPSidebar';
 import BookingDetailsModal from '../components/BookingDetailsModal';
+import BlockSlotModal from '../components/BlockSlotModal';
 import ProfileModal from '../components/ProfileModal';
 import { API_BASE_URL, fetchVenues } from '../config/api';
 import { assignOverlapLanes, dateKey, formatDate, formatTime, normalizeBooking } from '../utils/bookingCalendar';
@@ -87,6 +88,7 @@ export default function MPPCalendarPage() {
   const [venues, setVenues] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [selectedBooking, setSelectedBooking] = useState(null);
+  const [isBlockOpen, setIsBlockOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -117,13 +119,26 @@ export default function MPPCalendarPage() {
     load(); return () => { cancelled = true; };
   }, [range, venueId, view]);
 
+  const blockSlot = async (details) => {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) throw new Error('Your admin session has expired. Please sign in again.');
+    const response = await fetch(`${API_BASE_URL}/api/venue-blocks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+      body: JSON.stringify(details),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw Object.assign(new Error(body.error || 'Unable to block this slot.'), { conflicts: body.conflicts });
+    return body.block;
+  };
+
   const shift = (amount) => { const next = new Date(date); if (view === 'monthly') next.setMonth(next.getMonth() + amount); else next.setDate(next.getDate() + (view === 'weekly' ? amount * 7 : amount)); setDate(next); };
   const changeView = (next) => { setView(next); setParams(next === 'monthly' ? {} : { view: next }); };
   const heading = view === 'monthly' ? new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' }).format(date) : view === 'weekly' ? formatWeekHeading(range[0], addDays(range[1], -1)) : formatDate(date);
 
-  return <div className="calendar-page flex min-h-screen bg-[#F6F4F5]"><MPPSidebar isMobileMenuOpen={isMobileMenuOpen} setIsMobileMenuOpen={setIsMobileMenuOpen} setIsProfileOpen={setIsProfileOpen} /><main className="min-w-0 flex-1 p-4 md:p-10"><div className="mb-6 flex items-start justify-between gap-4"><div><h1 className="text-2xl font-bold text-[#1F1A1C] md:text-[28px]">Calendar</h1><p className="text-sm text-[#6B6468]">Event Schedule</p></div><button type="button" onClick={() => navigate('/mpp-dashboard/bookings')} className="cursor-pointer rounded-full bg-[#7A1F3D] px-5 py-2.5 text-xs font-semibold text-white">All Bookings</button></div>
+  return <div className="calendar-page flex min-h-screen bg-[#F6F4F5]"><MPPSidebar isMobileMenuOpen={isMobileMenuOpen} setIsMobileMenuOpen={setIsMobileMenuOpen} setIsProfileOpen={setIsProfileOpen} /><main className="min-w-0 flex-1 p-4 md:p-10"><div className="mb-6 flex items-start justify-between gap-4"><div><h1 className="text-2xl font-bold text-[#1F1A1C] md:text-[28px]">Calendar</h1><p className="text-sm text-[#6B6468]">Event Schedule</p></div><div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={() => setIsBlockOpen(true)} className="cursor-pointer rounded-full border border-[#7A1F3D] bg-white px-5 py-2.5 text-xs font-semibold text-[#7A1F3D]">Block Slot</button><button type="button" onClick={() => navigate('/mpp-dashboard/bookings')} className="cursor-pointer rounded-full bg-[#7A1F3D] px-5 py-2.5 text-xs font-semibold text-white">All Bookings</button></div></div>
     <div className="mb-5 flex flex-wrap items-center justify-between gap-4"><div className="flex rounded-lg bg-[#E3DEE0] p-1">{CALENDAR_VIEWS.map((item) => <button type="button" key={item} onClick={() => changeView(item)} className={`cursor-pointer rounded-md px-4 py-2 text-xs font-semibold capitalize ${view === item ? 'bg-[#7A1F3D] text-white' : 'text-[#6B6468]'}`}>{item}</button>)}</div><select value={venueId} onChange={(event) => setVenueId(event.target.value)} className="cursor-pointer rounded-lg border border-[#E3DEE0] bg-white px-3 py-2 text-sm text-[#1F1A1C]"><option value="">All venues</option>{venues.map((venue) => <option key={venue.venue_id} value={venue.venue_id}>{venue.venue_name}</option>)}</select></div>
     <div className="mb-4 flex items-center gap-2"><h2 className="text-lg font-bold text-[#1F1A1C]">{view === 'list' ? 'Active Bookings' : heading}</h2>{view !== 'list' && <div className="flex items-center gap-1"><button type="button" onClick={() => shift(-1)} className="cursor-pointer rounded-md bg-[#E3DEE0] px-3 py-1 text-lg leading-none" aria-label="Previous period">‹</button><button type="button" onClick={() => shift(1)} className="cursor-pointer rounded-md bg-[#E3DEE0] px-3 py-1 text-lg leading-none" aria-label="Next period">›</button></div>}</div>
     {loading && <div className="rounded-xl border border-[#E3DEE0] bg-white p-10 text-center text-sm text-[#6B6468]">Loading bookings…</div>}{!loading && error && <div className="rounded-xl border border-red-200 bg-white p-10 text-center text-sm text-red-700">{error}</div>}{!loading && !error && view === 'monthly' && <MonthlyView date={date} bookings={bookings} onSelect={setSelectedBooking} />}{!loading && !error && view === 'weekly' && <TimelineView date={date} bookings={bookings} onSelect={setSelectedBooking} />}{!loading && !error && view === 'daily' && <TimelineView date={date} bookings={bookings} onSelect={setSelectedBooking} daily />}{!loading && !error && view === 'list' && <BookingList bookings={bookings} onSelect={setSelectedBooking} />}
-  </main><ProfileModal isOpen={isProfileOpen} onClose={() => setIsProfileOpen(false)} /><BookingDetailsModal booking={selectedBooking} onClose={() => setSelectedBooking(null)} onGoToApproval={() => {}} /></div>;
+  </main><ProfileModal isOpen={isProfileOpen} onClose={() => setIsProfileOpen(false)} /><BookingDetailsModal booking={selectedBooking} onClose={() => setSelectedBooking(null)} onGoToApproval={() => {}} />{isBlockOpen && <BlockSlotModal venues={venues} initialVenueId={venueId} onBlock={blockSlot} onClose={() => setIsBlockOpen(false)} />}</div>;
 }

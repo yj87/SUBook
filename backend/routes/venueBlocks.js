@@ -1,0 +1,138 @@
+import express from 'express';
+import { createClient } from '@supabase/supabase-js';
+import ws from 'ws';
+import dotenv from 'dotenv';
+import { requireMPPAdmin } from '../middleware/auth.js';
+
+dotenv.config();
+
+const router = express.Router();
+
+const supabase = createClient(
+  process.env.SUPABASE_URL?.replace(/\/rest\/v1\/?$/, ''),
+  process.env.SUPABASE_SERVICE_ROLE_KEY,
+  {
+    auth: { persistSession: false, autoRefreshToken: false },
+    realtime: { transport: ws },
+  },
+);
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const OPENING_HOUR = 8;
+const CLOSING_HOUR = 24;
+const MAX_REASON_LENGTH = 500;
+const HOUR_MS = 3600000;
+
+// Same statuses that hold a slot in bookings.js.
+const ACTIVE_BOOKING_STATUSES = [
+  'pending',
+  'pending_approval',
+  'confirmed',
+  'approved_awaiting_payment',
+  'refunded',
+];
+
+const ALREADY_BLOCKED = 'This time is already blocked for this venue.';
+
+const fail = (res, status, error, extra = {}) =>
+  res.status(status).json({ success: false, error, ...extra });
+
+// Midnight in Malaysia (UTC+8) for a YYYY-MM-DD date, or null if there is no such date.
+function malaysiaMidnight(date) {
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const utc = new Date(`${date}T00:00:00Z`);
+  if (!Number.isFinite(utc.getTime()) || utc.toISOString().slice(0, 10) !== date) return null;
+  return utc.getTime() - 8 * HOUR_MS;
+}
+
+// POST /api/venue-blocks
+// MPP admin blocks a venue for whole hours within one day (8 AM to midnight, Malaysia time).
+router.post('/', requireMPPAdmin, async (req, res) => {
+  const { venueId, date, startHour, endHour, reason } = req.body || {};
+
+  if (typeof venueId !== 'string' || !UUID_PATTERN.test(venueId)) {
+    return fail(res, 400, 'Choose a venue.');
+  }
+
+  const midnight = malaysiaMidnight(date);
+  if (midnight === null) return fail(res, 400, 'Choose a valid date.');
+
+  if (
+    !Number.isInteger(startHour) ||
+    !Number.isInteger(endHour) ||
+    startHour < OPENING_HOUR ||
+    endHour > CLOSING_HOUR ||
+    startHour >= endHour
+  ) {
+    return fail(res, 400, 'Choose whole hours between 8 AM and midnight.');
+  }
+
+  const trimmedReason = typeof reason === 'string' ? reason.trim() : '';
+  if (!trimmedReason) return fail(res, 400, 'Enter a reason.');
+  if (trimmedReason.length > MAX_REASON_LENGTH) {
+    return fail(res, 400, `Keep the reason under ${MAX_REASON_LENGTH} characters.`);
+  }
+
+  const start = new Date(midnight + startHour * HOUR_MS);
+  const end = new Date(midnight + endHour * HOUR_MS);
+  if (start.getTime() <= Date.now()) {
+    return fail(res, 400, 'Choose a time that has not started yet.');
+  }
+
+  try {
+    const { data: venue, error: venueError } = await supabase
+      .from('venues')
+      .select('venue_id')
+      .eq('venue_id', venueId)
+      .maybeSingle();
+    if (venueError) throw venueError;
+    if (!venue) return fail(res, 404, 'Venue not found.');
+
+    // Never block over a booking: the admin must deal with it first.
+    const { data: conflicts, error: bookingError } = await supabase
+      .from('bookings')
+      .select('booking_id, booking_ref, event_name, status, start_time, end_time')
+      .eq('venue_id', venueId)
+      .lt('start_time', end.toISOString())
+      .gt('end_time', start.toISOString())
+      .in('status', ACTIVE_BOOKING_STATUSES)
+      .order('start_time', { ascending: true });
+    if (bookingError) throw bookingError;
+    if (conflicts?.length) {
+      return fail(res, 409, 'This time has an active booking, so it was not blocked.', { conflicts });
+    }
+
+    const { data: blocks, error: blockError } = await supabase
+      .from('venue_blocks')
+      .select('block_id')
+      .eq('venue_id', venueId)
+      .lt('start_time', end.toISOString())
+      .gt('end_time', start.toISOString())
+      .limit(1);
+    if (blockError) throw blockError;
+    if (blocks?.length) return fail(res, 409, ALREADY_BLOCKED);
+
+    const { data: block, error: insertError } = await supabase
+      .from('venue_blocks')
+      .insert({
+        venue_id: venueId,
+        start_time: start.toISOString(),
+        end_time: end.toISOString(),
+        reason: trimmedReason,
+        blocked_by: req.user.id,
+      })
+      .select('block_id, venue_id, start_time, end_time, reason, created_at')
+      .single();
+
+    // 23P01: another admin blocked an overlapping time a moment earlier.
+    if (insertError?.code === '23P01') return fail(res, 409, ALREADY_BLOCKED);
+    if (insertError) throw insertError;
+
+    return res.status(201).json({ success: true, block });
+  } catch (error) {
+    console.error('Block slot error:', error?.message || error);
+    return fail(res, 500, 'Unable to block this slot. Please try again.');
+  }
+});
+
+export default router;
