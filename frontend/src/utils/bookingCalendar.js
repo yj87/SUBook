@@ -35,6 +35,18 @@ export const normalizeBooking = (booking) => ({
   end: new Date(booking.end_time),
 });
 
+// A slot blocked by MPP, in the shape the calendar draws bookings in.
+export const normalizeBlock = (block) => ({
+  ...block,
+  booking_id: `block-${block.block_id}`,
+  isBlock: true,
+  title: block.reason,
+  venueName: block.venues?.venue_name || 'Venue',
+  type: 'hourly',
+  start: new Date(block.start_time),
+  end: new Date(block.end_time),
+});
+
 export const isVisibleBooking = (booking) =>
   ['pending', 'pending_approval', 'approved_awaiting_payment', 'confirmed'].includes(booking.status);
 
