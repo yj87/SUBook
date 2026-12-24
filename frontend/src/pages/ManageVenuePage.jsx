@@ -6,7 +6,7 @@ import { API_BASE_URL } from '../config/api';
 import { supabase } from '../supabaseClient';
 import { dateKey } from '../utils/bookingCalendar';
 import {
-  buildDaySlots, dayKinds, dayLabel, hourLabel, hourRangeLabel, monthDays, monthLabel, shiftDay, shiftMonth,
+  buildDaySlots, dayKinds, dayLabel, hourRangeLabel, monthDays, monthLabel, shiftDay, shiftMonth,
 } from '../utils/venueSlots';
 
 const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
@@ -23,7 +23,6 @@ const KINDS = {
 const PRIMARY = 'cursor-pointer rounded-lg bg-[#7A1F3D] px-4 py-2.5 text-[13px] font-semibold text-white hover:bg-[#651830] disabled:cursor-not-allowed disabled:opacity-50';
 const OUTLINE = 'cursor-pointer rounded-lg border border-[#7A1F3D] bg-white px-4 py-2.5 text-[13px] font-semibold text-[#7A1F3D] hover:bg-[#FAF3F6] disabled:cursor-not-allowed disabled:opacity-50';
 const DISABLED = 'cursor-not-allowed rounded-lg bg-[#E3E3E3] px-4 py-2.5 text-[13px] font-semibold text-[#8A8A8A]';
-const SELECT = 'cursor-pointer rounded-md border border-[#E3DEE0] bg-white px-2 py-1 text-[13px] font-semibold text-[#1F1A1C]';
 
 const who = (booking) => booking.profiles?.full_name || 'Unknown requester';
 const what = (booking) => booking.event_name || booking.purpose || 'Booking';
@@ -54,7 +53,9 @@ function Badge({ kind }) {
   return <span className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-semibold ${KINDS[kind].badge}`}>{KINDS[kind].label}</span>;
 }
 
-function SlotRow({ slot, onClick, disabled, selected }) {
+const showRow = (element) => element?.scrollIntoView?.({ block: 'nearest' });
+
+function SlotRow({ slot, onClick, disabled, selected, rowRef }) {
   const className = `flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-left ${KINDS[slot.kind].row} ${selected ? 'border-[#7A1F3D]' : ''}`;
   const content = (
     <>
@@ -67,7 +68,7 @@ function SlotRow({ slot, onClick, disabled, selected }) {
   );
   if (!onClick) return <div className={className}>{content}</div>;
   return (
-    <button type="button" onClick={onClick} disabled={disabled} className={`${className} ${disabled ? 'cursor-not-allowed' : 'cursor-pointer hover:border-[#7A1F3D]'}`}>
+    <button ref={rowRef} type="button" onClick={onClick} disabled={disabled} className={`${className} ${disabled ? 'cursor-not-allowed' : 'cursor-pointer hover:border-[#7A1F3D]'}`}>
       {content}
     </button>
   );
@@ -160,13 +161,12 @@ function Notice({ tone, title, children }) {
 }
 
 function SlotPanel({ slot, venueName, day, onBlock, onReopen, onReview, onBack }) {
-  const [startHour, setStartHour] = useState(slot.startHour);
-  const [endHour, setEndHour] = useState(slot.endHour);
   const isFree = slot.kind === 'available';
   const isBlocked = slot.kind === 'blocked';
   const [action, setAction] = useState(isBlocked ? 'reopen' : 'block');
+  const severalHours = !isFree && slot.fullEnd - slot.fullStart > 1;
+  const fullTime = isFree ? '' : hourRangeLabel(slot.fullStart, slot.fullEnd);
 
-  const hours = (first, last) => Array.from({ length: last - first + 1 }, (_, index) => first + index);
   const actions = [
     { id: 'available', label: 'Mark slot as Available', enabled: isBlocked },
     { id: 'unavailable', label: 'Mark slot as Unavailable', enabled: isFree },
@@ -176,7 +176,7 @@ function SlotPanel({ slot, venueName, day, onBlock, onReopen, onReview, onBack }
 
   const confirm = () => {
     if (isBlocked) onReopen();
-    else onBlock({ startHour, endHour, initialReason: action === 'unavailable' ? REASONS[2] : REASONS[0], allowPending: slot.kind === 'pending' });
+    else onBlock({ startHour: slot.startHour, endHour: slot.endHour, initialReason: action === 'unavailable' ? REASONS[2] : REASONS[0], allowPending: slot.kind === 'pending' });
   };
 
   return (
@@ -187,20 +187,7 @@ function SlotPanel({ slot, venueName, day, onBlock, onReopen, onReview, onBack }
       <dl className="mt-4 space-y-3">
         <Detail label="Selected venue">{venueName}</Detail>
         <Detail label="Selected date">{dayLabel(day)}</Detail>
-        <Detail label="Start time">
-          {isFree ? (
-            <select aria-label="Start time" value={startHour} className={SELECT} onChange={(event) => { const next = Number(event.target.value); setStartHour(next); if (endHour <= next) setEndHour(next + 1); }}>
-              {hours(slot.freeFrom, slot.freeUntil - 1).map((hour) => <option key={hour} value={hour}>{hourLabel(hour)}</option>)}
-            </select>
-          ) : hourLabel(slot.startHour)}
-        </Detail>
-        <Detail label="End time">
-          {isFree ? (
-            <select aria-label="End time" value={endHour} className={SELECT} onChange={(event) => setEndHour(Number(event.target.value))}>
-              {hours(startHour + 1, slot.freeUntil).map((hour) => <option key={hour} value={hour}>{hourLabel(hour)}</option>)}
-            </select>
-          ) : hourLabel(slot.endHour)}
-        </Detail>
+        <Detail label="Time slot">{hourRangeLabel(slot.startHour, slot.endHour)}</Detail>
         <Detail label="Current status"><Badge kind={slot.kind} /></Detail>
       </dl>
 
@@ -217,6 +204,7 @@ function SlotPanel({ slot, venueName, day, onBlock, onReopen, onReview, onBack }
               ))}
             </div>
             {isBlocked && <p className="mt-3 break-words text-xs text-[#6B6468]">{describe(slot)}{slot.block.profiles?.full_name ? ` (by ${slot.block.profiles.full_name})` : ''}</p>}
+            {severalHours && <p className="mt-2 text-xs text-[#6B6468]">This hour is part of a longer block. Reopening it reopens the whole block, {fullTime}.</p>}
             {isBlocked && slot.ended && <p className="mt-2 text-xs text-[#6B6468]">This block has already ended.</p>}
           </fieldset>
         )}
@@ -226,6 +214,7 @@ function SlotPanel({ slot, venueName, day, onBlock, onReopen, onReview, onBack }
             <Notice tone="red" title={slot.booking.status === 'approved_awaiting_payment' ? 'Slot has an approved booking' : 'Slot has a confirmed booking'}>
               <p>{slot.booking.status === 'approved_awaiting_payment' ? 'This slot has an approved booking that is awaiting payment.' : 'This slot has an existing confirmed booking.'}</p>
               <p>{describe(slot)}</p>
+              {severalHours && <p>Booked time: {fullTime}</p>}
               {slot.booking.booking_ref && <p>Reference: {slot.booking.booking_ref}</p>}
               <p>Approved and confirmed bookings are locked and cannot be modified directly.</p>
             </Notice>
@@ -242,6 +231,7 @@ function SlotPanel({ slot, venueName, day, onBlock, onReopen, onReview, onBack }
             <Notice tone="yellow" title="Pending booking request">
               <p>{[who(slot.booking), slot.booking.profiles?.matric_no].filter(Boolean).join(' · ')}</p>
               <p>Purpose: {slot.booking.purpose || what(slot.booking)}</p>
+              {severalHours && <p>Requested time: {fullTime}</p>}
               <p>Changing availability may affect this request. If you block this slot, the request stays pending but can’t be approved until the slot is reopened.</p>
             </Notice>
             <button type="button" onClick={onReview} className={`mt-4 w-full ${OUTLINE}`}>Review Request</button>
@@ -411,7 +401,7 @@ export default function ManageVenuePage() {
           onBack={() => setSlotId(null)}
           onReview={() => navigate('/mpp-dashboard/requests', { state: { bookingId: slot.booking.booking_id } })}
           onBlock={(choice) => setDialog({ type: 'block', day, ...choice })}
-          onReopen={() => { setError(''); setDialog({ type: 'reopen', day, startHour: slot.startHour, endHour: slot.endHour, blockId: slot.block.block_id }); }}
+          onReopen={() => { setError(''); setDialog({ type: 'reopen', day, startHour: slot.fullStart, endHour: slot.fullEnd, blockId: slot.block.block_id }); }}
         />
       );
     }
@@ -430,8 +420,8 @@ export default function ManageVenuePage() {
         )}
         {ready && slots.length === 0 && <p className="mt-6 text-sm text-[#6B6468]">No slots left to manage on this date.</p>}
 
-        <div className="mt-3 space-y-2">
-          {slots.map((item) => <SlotRow key={item.id} slot={item} selected={item.id === 'block-draft'} disabled={!!draft} onClick={() => { setError(''); setSlotId(item.id); }} />)}
+        <div className="mt-3 max-h-[430px] space-y-2 overflow-y-auto pr-1">
+          {slots.map((item) => <SlotRow key={item.id} slot={item} selected={item.block?.block_id === 'draft'} rowRef={item.block?.block_id === 'draft' && item.startHour === item.fullStart ? showRow : undefined} disabled={!!draft} onClick={() => { setError(''); setSlotId(item.id); }} />)}
         </div>
 
         {draft ? (
