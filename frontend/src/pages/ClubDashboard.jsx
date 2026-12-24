@@ -23,7 +23,6 @@ export default function ClubDashboard() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user || cancelled) { setLoading(false); return; }
 
-      // 1. Find the club this rep represents
       const { data: clubData, error: clubError } = await supabase
         .from('clubs')
         .select('club_id, club_name')
@@ -37,7 +36,6 @@ export default function ClubDashboard() {
       }
       if (!cancelled) setClub(clubData);
 
-      // 2. Fetch ALL bookings + events (for slider) + events count
       const [bookingsRes, eventsRes, eventsCountRes] = await Promise.all([
         supabase
           .from('bookings')
@@ -77,7 +75,6 @@ export default function ClubDashboard() {
     return () => { cancelled = true; };
   }, []);
 
-  // Upcoming / ongoing events (not yet ended, not cancelled).
   const upcomingEvents = useMemo(() => {
     const now = new Date();
     return events.filter((e) => {
@@ -89,7 +86,6 @@ export default function ClubDashboard() {
     });
   }, [events]);
 
-  // Clamp slideIndex if the list shrinks
   useEffect(() => {
     if (upcomingEvents.length === 0) {
       if (slideIndex !== 0) setSlideIndex(0);
@@ -98,7 +94,6 @@ export default function ClubDashboard() {
     }
   }, [upcomingEvents.length, slideIndex]);
 
-  // Auto-advance when 2+ slides and not hovered
   useEffect(() => {
     if (upcomingEvents.length <= 1 || isHovering) return;
     const timer = setInterval(() => {
@@ -166,6 +161,125 @@ export default function ClubDashboard() {
           <p className="text-[#6B6468] text-sm">{club?.club_name || 'Club Representative'}</p>
         </div>
 
+        {/* ── Upcoming Events — top, before stat cards ─────────────── */}
+        <section
+          className="mb-8"
+          aria-label="Upcoming events"
+          onMouseEnter={() => setIsHovering(true)}
+          onMouseLeave={() => setIsHovering(false)}
+        >
+<div className="flex items-center justify-between mb-4">
+  <h3 className="text-[#1F1A1C] text-lg md:text-xl font-bold">Upcoming Events</h3>
+</div>
+
+          {loading ? (
+            <div
+              className="rounded-lg border border-dashed border-[#E3DEE0] bg-white p-10 text-center text-sm text-[#6B6468]"
+              style={{ height: 200 }}
+            >
+              Loading events…
+            </div>
+          ) : total === 0 ? (
+            <div
+              className="flex flex-col items-center justify-center rounded-lg border border-dashed border-[#E3DEE0] bg-white p-10 text-center"
+              style={{ height: 200 }}
+            >
+              <p className="text-sm font-semibold text-[#1F1A1C]">No upcoming events</p>
+              <p className="mt-1 text-xs text-[#6B6468]">
+                Publish an event to see its poster here.
+              </p>
+              <button
+                type="button"
+                onClick={() => navigate('/club/events/new')}
+                className="mt-4 cursor-pointer rounded-lg bg-[#7A1F3D] px-4 py-2 text-xs font-semibold text-white hover:bg-[#5c162d]"
+              >
+                Publish Event
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center justify-center gap-3" style={{ height: 200 }}>
+                <button
+                  type="button"
+                  onClick={goPrev}
+                  disabled={total <= 1}
+                  aria-label="Previous event"
+                  className="shrink-0 cursor-pointer rounded-full border border-[#E3DEE0] bg-white p-2 text-[#7A1F3D] hover:bg-[#FAF3F6] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="15 18 9 12 15 6" />
+                  </svg>
+                </button>
+
+                <div className="flex h-full flex-1 items-stretch justify-center gap-3 overflow-hidden">
+                  {visibleEvents.map((ev) => (
+                    <button
+                      key={ev.event_id}
+                      type="button"
+                      onClick={() => navigate(`/events/${ev.event_id}`)}
+                      className="group relative flex-1 rounded-xl overflow-hidden border border-[#E3DEE0] bg-white cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#7A1F3D]"
+                      aria-label={`View ${ev.event_name || 'event'} details`}
+                    >
+                      {ev.poster_url ? (
+                        <img
+                          src={ev.poster_url}
+                          alt={ev.event_name || 'Event poster'}
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center bg-[#F3EEF0] text-xs text-[#6B6468]">
+                          No poster
+                        </div>
+                      )}
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
+                      <div className="absolute bottom-0 left-0 right-0 p-3 text-left">
+                        <p className="text-white text-sm font-bold drop-shadow-sm line-clamp-2">
+                          {ev.event_name || 'Untitled event'}
+                        </p>
+                        {ev.event_date && (
+                          <p className="mt-0.5 text-[11px] text-white/80">
+                            {ev.event_date}
+                            {ev.location ? ` · ${ev.location}` : ''}
+                          </p>
+                        )}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={goNext}
+                  disabled={total <= 1}
+                  aria-label="Next event"
+                  className="shrink-0 cursor-pointer rounded-full border border-[#E3DEE0] bg-white p-2 text-[#7A1F3D] hover:bg-[#FAF3F6] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="9 18 15 12 9 6" />
+                  </svg>
+                </button>
+              </div>
+
+              {total > 1 && (
+                <div className="flex justify-center gap-1.5 mt-3">
+                  {upcomingEvents.map((_, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => setSlideIndex(i)}
+                      aria-label={`Go to slide ${i + 1}`}
+                      className={`h-2 rounded-full transition-all cursor-pointer ${
+                        i === slideIndex ? 'w-6 bg-[#7A1F3D]' : 'w-2 bg-[#E3DEE0] hover:bg-[#B8B0B3]'
+                      }`}
+                    />
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </section>
+
         {/* Stat cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
           <div className="bg-white p-5 rounded-xl border border-[#E3DEE0] shadow-sm">
@@ -207,136 +321,6 @@ export default function ClubDashboard() {
             My Published Events
           </button>
         </div>
-
-        {/* ── Upcoming Events carousel — 3 posters visible, fixed height ── */}
-        <section
-          className="mb-8"
-          aria-label="Upcoming events"
-          onMouseEnter={() => setIsHovering(true)}
-          onMouseLeave={() => setIsHovering(false)}
-        >
-          <div className="mx-auto max-w-5xl rounded-xl border border-[#E3DEE0] bg-white shadow-sm p-4 md:p-6">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-[#1F1A1C] text-lg md:text-xl font-bold">Upcoming Events</h3>
-              {total > 0 && (
-                <span className="text-xs text-[#6B6468]">
-                  {Math.min(slideIndex + 1, total)} / {total}
-                </span>
-              )}
-            </div>
-
-            {loading ? (
-              <div
-                className="rounded-lg border border-dashed border-[#E3DEE0] bg-[#FAF9FA] p-10 text-center text-sm text-[#6B6468]"
-                style={{ height: 260 }}
-              >
-                Loading events…
-              </div>
-            ) : total === 0 ? (
-              <div
-                className="flex flex-col items-center justify-center rounded-lg border border-dashed border-[#E3DEE0] bg-[#FAF9FA] p-10 text-center"
-                style={{ height: 260 }}
-              >
-                <p className="text-sm font-semibold text-[#1F1A1C]">No upcoming events</p>
-                <p className="mt-1 text-xs text-[#6B6468]">
-                  Publish an event to see its poster here.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => navigate('/club/events/new')}
-                  className="mt-4 cursor-pointer rounded-lg bg-[#7A1F3D] px-4 py-2 text-xs font-semibold text-white hover:bg-[#5c162d]"
-                >
-                  Publish Event
-                </button>
-              </div>
-            ) : (
-              <>
-                <div className="flex items-center justify-center gap-3" style={{ height: 260 }}>
-                  {/* Prev arrow */}
-                  <button
-                    type="button"
-                    onClick={goPrev}
-                    disabled={total <= 1}
-                    aria-label="Previous event"
-                    className="shrink-0 cursor-pointer rounded-full border border-[#E3DEE0] bg-white p-2 text-[#7A1F3D] hover:bg-[#FAF3F6] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                      <polyline points="15 18 9 12 15 6" />
-                    </svg>
-                  </button>
-
-                  {/* Poster row */}
-                  <div className="flex h-full flex-1 items-stretch justify-center gap-3 overflow-hidden">
-                    {visibleEvents.map((ev) => (
-                      <button
-                        key={ev.event_id}
-                        type="button"
-                        onClick={() => navigate(`/events/${ev.event_id}`)}
-                        className="group relative flex-1 max-w-[280px] rounded-xl overflow-hidden border border-[#E3DEE0] bg-[#FAF9FA] cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#7A1F3D]"
-                        aria-label={`View ${ev.event_name || 'event'} details`}
-                      >
-                        {ev.poster_url ? (
-                          <img
-                            src={ev.poster_url}
-                            alt={ev.event_name || 'Event poster'}
-                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                            onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                          />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center bg-[#F3EEF0] text-xs text-[#6B6468]">
-                            No poster
-                          </div>
-                        )}
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
-                        <div className="absolute bottom-0 left-0 right-0 p-3 text-left">
-                          <p className="text-white text-sm font-bold drop-shadow-sm line-clamp-2">
-                            {ev.event_name || 'Untitled event'}
-                          </p>
-                          {ev.event_date && (
-                            <p className="mt-0.5 text-[11px] text-white/80">
-                              {ev.event_date}
-                              {ev.location ? ` · ${ev.location}` : ''}
-                            </p>
-                          )}
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Next arrow */}
-                  <button
-                    type="button"
-                    onClick={goNext}
-                    disabled={total <= 1}
-                    aria-label="Next event"
-                    className="shrink-0 cursor-pointer rounded-full border border-[#E3DEE0] bg-white p-2 text-[#7A1F3D] hover:bg-[#FAF3F6] disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                      <polyline points="9 18 15 12 9 6" />
-                    </svg>
-                  </button>
-                </div>
-
-                {/* Dots */}
-                {total > 1 && (
-                  <div className="flex justify-center gap-1.5 mt-4">
-                    {upcomingEvents.map((_, i) => (
-                      <button
-                        key={i}
-                        type="button"
-                        onClick={() => setSlideIndex(i)}
-                        aria-label={`Go to slide ${i + 1}`}
-                        className={`h-2 rounded-full transition-all cursor-pointer ${
-                          i === slideIndex ? 'w-6 bg-[#7A1F3D]' : 'w-2 bg-[#E3DEE0] hover:bg-[#B8B0B3]'
-                        }`}
-                      />
-                    ))}
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        </section>
 
         {/* Booking history */}
         <div className="bg-white rounded-xl border border-[#E3DEE0] shadow-sm p-4 md:p-6">
