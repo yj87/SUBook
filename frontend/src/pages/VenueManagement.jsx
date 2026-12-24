@@ -9,12 +9,20 @@ const OPENING_HOUR = 8;
 const CLOSING_HOUR = 24;
 const HOURS = Array.from({ length: CLOSING_HOUR - OPENING_HOUR + 1 }, (_, i) => OPENING_HOUR + i);
 
-// Bookable hours per day: 8 AM → midnight = 16 hours
 const OPERATING_HOURS_PER_DAY = CLOSING_HOUR - OPENING_HOUR;
-// Window used to judge whether a venue is fully closed vs. partially closed.
-// Change to 30 for a monthly view, 1 for "today only".
 const STATUS_WINDOW_DAYS = 7;
 const HOUR_MS = 3600000;
+
+// Same mapping as VenueCard — keyed by lowercase trimmed venue name
+const photoByVenue = {
+  'dance studio': 'Dance Studio.png',
+  'seminar hall': 'Seminar Hall.png',
+  'small meeting room': 'Small Meeting Room.png',
+  'union parliament committee': 'Union Parliament Committee.png',
+  'common meeting room': 'Common Meeting Room.png',
+  'activity hall': 'Activity Hall.png',
+  'open space': 'Open Space.png',
+};
 
 const VENUE_STATUS_STYLE = {
   Available:          { bg: '#D4F1DC', text: '#17703A' },
@@ -49,7 +57,6 @@ async function adminHeaders() {
   };
 }
 
-// Start of the next full hour, as a Date.
 function nextHourBoundary() {
   const d = new Date();
   d.setMinutes(0, 0, 0);
@@ -57,7 +64,6 @@ function nextHourBoundary() {
   return d;
 }
 
-// Count how many hours of `blocks` fall inside [rangeStart, rangeEnd].
 function blockedHoursInRange(blocks, rangeStart, rangeEnd) {
   return blocks.reduce((sum, blk) => {
     const s = Math.max(new Date(blk.start_time).getTime(), rangeStart.getTime());
@@ -66,11 +72,6 @@ function blockedHoursInRange(blocks, rangeStart, rangeEnd) {
   }, 0);
 }
 
-// Derive venue status:
-//   venue_status !== 'available'  → Closed (venue globally switched off)
-//   all bookable hours blocked    → Closed
-//   some bookable hours blocked   → Partially closed
-//   none blocked                  → Available
 function computeVenueStatus(venue, blocks) {
   if (venue?.venue_status !== 'available') return 'Closed';
 
@@ -100,18 +101,15 @@ export default function M14VenueManagement() {
     setTimeout(() => setToast(null), 3000);
   };
 
-  // ── Load venues + upcoming confirmed bookings + open blocks ──────
   const loadAll = async () => {
     setLoading(true);
     setError('');
     try {
-      // 1. Venues
       const venuesRes = await fetch(`${API}/api/venues`);
       const venuesBody = await venuesRes.json();
       if (!venuesRes.ok) throw new Error(venuesBody.error || 'Unable to load venues');
       setVenues(venuesBody.data || []);
 
-      // 2. Upcoming confirmed bookings
       const nowIso = new Date().toISOString();
       const { data: upcoming, error: upErr } = await supabase
         .from('bookings')
@@ -127,7 +125,6 @@ export default function M14VenueManagement() {
       }
       setUpcomingByVenue(grouped);
 
-      // 3. Open blocks — via Express
       const headers = await adminHeaders();
       const blocksRes = await fetch(`${API}/api/venue-blocks`, { headers });
       const blocksBody = await blocksRes.json();
@@ -148,7 +145,6 @@ export default function M14VenueManagement() {
 
   useEffect(() => { loadAll(); }, []);
 
-  // ── Close slot → POST /api/venue-blocks ──────────────────────────
   const closeSlot = async (venueId, date, startHour, endHour, reason) => {
     const headers = await adminHeaders();
     const res = await fetch(`${API}/api/venue-blocks`, {
@@ -167,7 +163,6 @@ export default function M14VenueManagement() {
     return body.block;
   };
 
-  // ── Reopen → POST /api/venue-blocks/:blockId/reopen ──────────────
   const reopenBlock = async (blockId) => {
     const headers = await adminHeaders();
     const res = await fetch(`${API}/api/venue-blocks/${blockId}/reopen`, {
@@ -219,41 +214,56 @@ export default function M14VenueManagement() {
             const status = computeVenueStatus(venue, blocks);
             const style = VENUE_STATUS_STYLE[status] || VENUE_STATUS_STYLE.Available;
             const upcomingCount = (upcomingByVenue[venue.venue_id] || []).length;
+            const photo = photoByVenue[String(venue.venue_name || '').toLowerCase().trim()];
 
             return (
               <div
                 key={venue.venue_id}
-                className="flex flex-col rounded-xl border border-[#E3DEE0] bg-white p-5"
+                className="flex flex-col overflow-hidden rounded-xl border border-[#E3DEE0] bg-white"
               >
-                <h2 className="truncate text-[15px] font-bold text-[#1F1A1C]" title={venue.venue_name}>
-                  {venue.venue_name}
-                </h2>
+                {/* Image header — same as VenueCard */}
+                <div className="h-[100px] shrink-0 bg-[#E9DDE1]">
+                  {photo && (
+                    <img
+                      src={`/venue-images/${photo}`}
+                      alt={venue.venue_name}
+                      className="h-full w-full object-cover"
+                      onError={(event) => { event.currentTarget.style.display = 'none'; }}
+                    />
+                  )}
+                </div>
 
-                <span
-                  className="mt-3 inline-flex w-fit rounded-full px-3 py-1 text-xs font-semibold"
-                  style={{ backgroundColor: style.bg, color: style.text }}
-                  title={`Based on the next ${STATUS_WINDOW_DAYS} days`}
-                >
-                  {status}
-                </span>
+                <div className="flex flex-1 flex-col p-5">
+                  <h2 className="truncate text-[15px] font-bold text-[#1F1A1C]" title={venue.venue_name}>
+                    {venue.venue_name}
+                  </h2>
 
-                <p className="mt-4 text-xs text-[#6B6468]">
-                  Upcoming confirmed bookings: {upcomingCount}
-                </p>
+                  <span
+                    className="mt-3 inline-flex w-fit rounded-full px-3 py-1 text-xs font-semibold"
+                    style={{ backgroundColor: style.bg, color: style.text }}
+                    title={`Based on the next ${STATUS_WINDOW_DAYS} days`}
+                  >
+                    {status}
+                  </span>
 
-                {blocks.length > 0 && (
-                  <p className="mt-1 text-[11px] text-[#6B6468]">
-                    {blocks.length} blocked slot{blocks.length === 1 ? '' : 's'}
+                  <p className="mt-4 text-xs text-[#6B6468]">
+                    Upcoming confirmed bookings: {upcomingCount}
                   </p>
-                )}
 
-                <button
-                  type="button"
-                  onClick={() => setSelectedVenue(venue)}
-                  className="mt-5 w-full cursor-pointer rounded-lg bg-[#7A1F3D] py-2.5 text-[13px] font-semibold text-white hover:bg-[#651830]"
-                >
-                  Manage
-                </button>
+                  {blocks.length > 0 && (
+                    <p className="mt-1 text-[11px] text-[#6B6468]">
+                      {blocks.length} blocked slot{blocks.length === 1 ? '' : 's'}
+                    </p>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setSelectedVenue(venue)}
+                    className="mt-auto w-full cursor-pointer rounded-lg bg-[#7A1F3D] py-2.5 text-[13px] font-semibold text-white hover:bg-[#651830]"
+                  >
+                    Manage
+                  </button>
+                </div>
               </div>
             );
           })}
@@ -388,7 +398,6 @@ function VenueManageModal({
         </div>
 
         <div className="space-y-6 p-5">
-          {/* Upcoming confirmed bookings */}
           <section>
             <h3 className="mb-2 text-sm font-bold text-[#1F1A1C]">Upcoming confirmed bookings</h3>
             {upcomingBookings.length === 0 ? (
@@ -410,7 +419,6 @@ function VenueManageModal({
             )}
           </section>
 
-          {/* Block a new slot */}
           <section>
             <h3 className="mb-2 text-sm font-bold text-[#1F1A1C]">Block a slot</h3>
 
@@ -473,7 +481,6 @@ function VenueManageModal({
             </button>
           </section>
 
-          {/* Open blocks */}
           <section>
             <h3 className="mb-2 text-sm font-bold text-[#1F1A1C]">Currently blocked slots</h3>
             {blocks.length === 0 ? (
