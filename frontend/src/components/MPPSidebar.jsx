@@ -58,7 +58,7 @@ export default function MPPSidebar({ isMobileMenuOpen, setIsMobileMenuOpen, setI
     { label: 'My Approval', path: '/mpp-dashboard/requests', badge: pendingCount },
     { label: 'Calendar', path: '/mpp-dashboard/calendar' },
     { label: 'All Bookings', path: '/mpp-dashboard/bookings' },
-    { label: 'Venue Management' },
+    { label: 'Venue Management', path:'/mpp-dashboard/venue-management'},
     { label: 'Transaction History', path:'/mpp-dashboard/transaction-history' },
     { label: 'Reports & Analytics' },
   ];
