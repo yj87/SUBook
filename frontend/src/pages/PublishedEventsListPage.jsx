@@ -13,20 +13,6 @@ const STATUS_STYLES = {
 
 const FILTERS = ['All Events', 'Upcoming', 'Ongoing', 'Past', 'Cancelled'];
 
-// Helper: compute live status from date/time fields
-function getLiveStatus(ev, nowMs) {
-  if (ev.activity_status === 'Cancelled') return 'Cancelled';
-
-  const start = new Date(`${ev.event_date}T${(ev.start_time || '00:00').slice(0, 5)}:00`);
-  const end   = new Date(`${ev.end_date || ev.event_date}T${(ev.end_time || '23:59').slice(0, 5)}:00`);
-
-  if (isNaN(start) || isNaN(end)) return ev.activity_status || 'Upcoming';
-
-  if (nowMs > end.getTime()) return 'Past';
-  if (nowMs >= start.getTime() && nowMs <= end.getTime()) return 'Ongoing';
-  return 'Upcoming';
-}
-
 export default function PublishedEventsListPage() {
   const navigate = useNavigate();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
@@ -38,13 +24,7 @@ export default function PublishedEventsListPage() {
   const [cancellingId, setCancellingId] = useState(null);
   const [confirmCancelEvent, setConfirmCancelEvent] = useState(null);
 
-  // Tick every 30 seconds so status updates in real time
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNowMs(Date.now()), 30_000);
-    return () => clearInterval(id);
-  }, []);
-
+  // Initial fetch
   useEffect(() => {
     (async () => {
       try {
@@ -67,17 +47,37 @@ export default function PublishedEventsListPage() {
     })();
   }, []);
 
-  const enriched = useMemo(
-    () => events.map(ev => ({ ...ev, liveStatus: getLiveStatus(ev, nowMs) })),
-    [events, nowMs]
-  );
+  // Realtime subscription for activity_status updates
+  useEffect(() => {
+    const channel = supabase
+      .channel('events-status-realtime')
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'events' },
+        (payload) => {
+          const updated = payload.new;
+          setEvents(prev =>
+            prev.map(ev =>
+              ev.event_id === updated.event_id
+                ? { ...ev, activity_status: updated.activity_status }
+                : ev
+            )
+          );
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, []);
 
   const filtered = useMemo(() => {
     if (filter === 'All Events') {
-      return enriched.filter(e => e.liveStatus !== 'Cancelled');
+      return events.filter(e => e.activity_status !== 'Cancelled');
     }
-    return enriched.filter(e => e.liveStatus === filter);
-  }, [enriched, filter]);
+    return events.filter(e => e.activity_status === filter);
+  }, [events, filter]);
 
   const handleCancelConfirm = async () => {
     if (!confirmCancelEvent) return;
@@ -164,7 +164,7 @@ export default function PublishedEventsListPage() {
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 items-stretch">
                 {filtered.map(ev => {
-                  const status = ev.liveStatus;
+                  const status = ev.activity_status;
                   const badge = STATUS_STYLES[status] || STATUS_STYLES.Upcoming;
                   const dateLabel = ev.event_date
                     ? new Intl.DateTimeFormat('en-MY', { day: 'numeric', month: 'short', timeZone: 'Asia/Kuala_Lumpur' }).format(new Date(ev.event_date))
