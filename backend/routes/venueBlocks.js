@@ -32,6 +32,11 @@ const ACTIVE_BOOKING_STATUSES = [
   'refunded',
 ];
 
+// Requests an MPP admin has not decided on yet.
+const PENDING_STATUSES = ['pending', 'pending_approval'];
+
+const BLOCK_FIELDS = 'block_id, venue_id, start_time, end_time, reason, created_at, venues (venue_name), profiles!venue_blocks_blocked_by_fkey (full_name)';
+
 const ALREADY_BLOCKED = 'This time is already blocked for this venue.';
 
 const fail = (res, status, error, extra = {}) =>
@@ -65,7 +70,7 @@ router.get('/', requireMPPAdmin, async (req, res) => {
   try {
     let query = supabase
       .from('venue_blocks')
-      .select('block_id, venue_id, start_time, end_time, reason, created_at, venues (venue_name), profiles!venue_blocks_blocked_by_fkey (full_name)')
+      .select(BLOCK_FIELDS)
       .is('reopened_at', null)
       .gt('end_time', (hasRange ? rangeStart : new Date()).toISOString());
     if (hasRange) query = query.lt('start_time', rangeEnd.toISOString());
@@ -81,10 +86,54 @@ router.get('/', requireMPPAdmin, async (req, res) => {
   }
 });
 
+// GET /api/venue-blocks/schedule?venue_id&start&end
+// Everything that holds a slot at one venue: active bookings (pending ones too) and blocks.
+router.get('/schedule', requireMPPAdmin, async (req, res) => {
+  const { start, end, venue_id: venueId } = req.query;
+  const rangeStart = new Date(start);
+  const rangeEnd = new Date(end);
+  if (typeof venueId !== 'string' || !UUID_PATTERN.test(venueId)) {
+    return fail(res, 400, 'Valid venue ID is required.');
+  }
+  if (!(rangeStart < rangeEnd)) {
+    return fail(res, 400, 'Valid start and end dates are required.');
+  }
+
+  try {
+    const [bookings, blocks] = await Promise.all([
+      supabase
+        .from('bookings')
+        .select('booking_id, booking_ref, event_name, purpose, status, start_time, end_time, profiles!bookings_profile_id_fkey (full_name, matric_no)')
+        .eq('venue_id', venueId)
+        .in('status', ACTIVE_BOOKING_STATUSES)
+        .lt('start_time', rangeEnd.toISOString())
+        .gt('end_time', rangeStart.toISOString())
+        .order('start_time', { ascending: true }),
+      supabase
+        .from('venue_blocks')
+        .select(BLOCK_FIELDS)
+        .eq('venue_id', venueId)
+        .is('reopened_at', null)
+        .lt('start_time', rangeEnd.toISOString())
+        .gt('end_time', rangeStart.toISOString())
+        .order('start_time', { ascending: true }),
+    ]);
+    if (bookings.error) throw bookings.error;
+    if (blocks.error) throw blocks.error;
+
+    return res.status(200).json({ success: true, bookings: bookings.data || [], blocks: blocks.data || [] });
+  } catch (error) {
+    console.error('Venue schedule error:', error?.message || error);
+    return fail(res, 500, 'Unable to load this venue\'s schedule.');
+  }
+});
+
 // POST /api/venue-blocks
 // MPP admin blocks a venue for whole hours within one day (8 AM to midnight, Malaysia time).
+// allowPending: the admin has seen the warning, so undecided requests don't stop the block.
+// Those requests stay pending; they can't be approved while the slot is blocked.
 router.post('/', requireMPPAdmin, async (req, res) => {
-  const { venueId, date, startHour, endHour, reason } = req.body || {};
+  const { venueId, date, startHour, endHour, reason, allowPending } = req.body || {};
 
   if (typeof venueId !== 'string' || !UUID_PATTERN.test(venueId)) {
     return fail(res, 400, 'Choose a venue.');
@@ -124,14 +173,17 @@ router.post('/', requireMPPAdmin, async (req, res) => {
     if (venueError) throw venueError;
     if (!venue) return fail(res, 404, 'Venue not found.');
 
-    // Never block over a booking: the admin must deal with it first.
+    // Never block over an approved or paid booking.
+    const conflictStatuses = allowPending === true
+      ? ACTIVE_BOOKING_STATUSES.filter((status) => !PENDING_STATUSES.includes(status))
+      : ACTIVE_BOOKING_STATUSES;
     const { data: conflicts, error: bookingError } = await supabase
       .from('bookings')
       .select('booking_id, booking_ref, event_name, status, start_time, end_time')
       .eq('venue_id', venueId)
       .lt('start_time', end.toISOString())
       .gt('end_time', start.toISOString())
-      .in('status', ACTIVE_BOOKING_STATUSES)
+      .in('status', conflictStatuses)
       .order('start_time', { ascending: true });
     if (bookingError) throw bookingError;
     if (conflicts?.length) {
