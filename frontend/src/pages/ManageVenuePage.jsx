@@ -6,7 +6,7 @@ import { API_BASE_URL } from '../config/api';
 import { supabase } from '../supabaseClient';
 import { dateKey } from '../utils/bookingCalendar';
 import {
-  buildDaySlots, dayKinds, dayLabel, hourRangeLabel, monthDays, monthLabel, shiftDay, shiftMonth,
+  buildDaySlots, dayKinds, dayLabel, hourRangeLabel, hoursToRanges, monthDays, monthLabel, rangesLabel, shiftDay, shiftMonth,
 } from '../utils/venueSlots';
 
 const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
@@ -56,7 +56,7 @@ function Badge({ kind }) {
 const showRow = (element) => element?.scrollIntoView?.({ block: 'nearest' });
 
 function SlotRow({ slot, onClick, disabled, selected, rowRef }) {
-  const className = `flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-left ${KINDS[slot.kind].row} ${selected ? 'border-[#7A1F3D]' : ''}`;
+  const className = `flex w-full min-w-0 items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-left ${KINDS[slot.kind].row} ${selected ? 'border-[#7A1F3D]' : ''}`;
   const content = (
     <>
       <span className="min-w-0">
@@ -131,7 +131,7 @@ function ReopenDialog({ summary, saving, error, onConfirm, onCancel }) {
   return (
     <Dialog title="Reopen Slot" onCancel={onCancel}>
       <p className="mt-1.5 text-xs text-[#6B6468]">{summary}</p>
-      <p className="mt-1 text-xs text-[#6B6468]">This slot will become Available for booking requests.</p>
+      <p className="mt-1 text-xs text-[#6B6468]">This time will become Available for booking requests.</p>
       {error && <p role="alert" className="mt-3 text-xs text-red-700">{error}</p>}
       <div className="mt-7 grid grid-cols-2 gap-3">
         <button type="button" autoFocus onClick={onConfirm} disabled={saving} className={PRIMARY}>{saving ? 'Reopening…' : 'Confirm'}</button>
@@ -176,7 +176,7 @@ function SlotPanel({ slot, venueName, day, onBlock, onReopen, onReview, onBack }
 
   const confirm = () => {
     if (isBlocked) onReopen();
-    else onBlock({ startHour: slot.startHour, endHour: slot.endHour, initialReason: action === 'unavailable' ? REASONS[2] : REASONS[0], allowPending: slot.kind === 'pending' });
+    else onBlock({ ranges: [{ startHour: slot.startHour, endHour: slot.endHour }], initialReason: action === 'unavailable' ? REASONS[2] : REASONS[0], allowPending: slot.kind === 'pending' });
   };
 
   return (
@@ -263,8 +263,9 @@ export default function ManageVenuePage() {
   const [schedule, setSchedule] = useState({ state: 'loading', month: '', bookings: [], blocks: [] });
   const [slotId, setSlotId] = useState(null);
   const [dialog, setDialog] = useState(null); // null | { type: 'block', ... } | { type: 'reopen', ... }
-  const [draft, setDraft] = useState(null); // A block that is confirmed but not saved yet
-  const [saved, setSaved] = useState(null); // The slot shown on "Changes saved"
+  const [picked, setPicked] = useState([]); // First hour of each ticked slot
+  const [draft, setDraft] = useState(null); // Slots that are blocked but not saved yet, with their reason
+  const [saved, setSaved] = useState(null); // The slots shown on "Changes saved"
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [isProfileOpen, setIsProfileOpen] = useState(false);
@@ -301,21 +302,29 @@ export default function ManageVenuePage() {
   }, [loadSchedule]);
 
   const ready = schedule.state === 'ready' && schedule.month === month;
-  const draftBlock = useMemo(() => (draft ? {
-    block_id: 'draft',
-    reason: draft.reason,
-    start_time: `${draft.day}T${String(draft.startHour).padStart(2, '0')}:00:00+08:00`,
-    end_time: new Date(new Date(`${draft.day}T00:00:00+08:00`).getTime() + draft.endHour * 3600000).toISOString(),
-  } : null), [draft]);
-  const blocks = useMemo(() => (draftBlock ? [...schedule.blocks, draftBlock] : schedule.blocks), [schedule.blocks, draftBlock]);
+  const blocks = useMemo(() => {
+    if (!draft) return schedule.blocks;
+    const midnight = new Date(`${draft.day}T00:00:00+08:00`).getTime();
+    return [...schedule.blocks, ...draft.ranges.map((range) => ({
+      block_id: `draft-${range.startHour}`,
+      isDraft: true,
+      reason: draft.reason,
+      start_time: new Date(midnight + range.startHour * 3600000).toISOString(),
+      end_time: new Date(midnight + range.endHour * 3600000).toISOString(),
+    }))];
+  }, [schedule.blocks, draft]);
   const slots = ready ? buildDaySlots(day, schedule.bookings, blocks) : [];
   const slot = slots.find((item) => item.id === slotId) || null;
-  const summary = (item) => `${venueName} · ${dayLabel(item.day)} · ${hourRangeLabel(item.startHour, item.endHour)}`;
+  const summary = (item) => `${venueName} · ${dayLabel(item.day)} · ${rangesLabel(item.ranges)}`;
+  const freeHours = slots.filter((item) => item.kind === 'available').map((item) => item.startHour);
+  const pickedHours = picked.filter((hour) => freeHours.includes(hour));
+  const allPicked = freeHours.length > 0 && pickedHours.length === freeHours.length;
 
   const chooseDay = (next) => {
     setDay(next);
     setMonth(next.slice(0, 7));
     setSlotId(null);
+    setPicked([]);
     setSaved(null);
     setError('');
   };
@@ -337,9 +346,9 @@ export default function ManageVenuePage() {
     setSaving(true);
     setError('');
     try {
-      const { startHour, endHour, reason, allowPending } = draft;
-      await api('/api/venue-blocks', { method: 'POST', body: JSON.stringify({ venueId, date: draft.day, startHour, endHour, reason, allowPending }) });
-      await finish({ kind: 'blocked', startHour, endHour, block: { reason } });
+      const { ranges, reason, allowPending } = draft;
+      await api('/api/venue-blocks', { method: 'POST', body: JSON.stringify({ venueId, date: draft.day, slots: ranges, reason, allowPending }) });
+      await finish(ranges.map((range) => ({ kind: 'blocked', ...range, block: { reason } })));
     } catch (saveError) {
       setError(saveError.message);
     } finally {
@@ -359,7 +368,7 @@ export default function ManageVenuePage() {
     setError('');
     try {
       await api(`/api/venue-blocks/${encodeURIComponent(dialog.blockId)}/reopen`, { method: 'POST' });
-      await finish({ kind: 'available', startHour: dialog.startHour, endHour: dialog.endHour });
+      await finish(dialog.ranges.map((range) => ({ kind: 'available', ...range })));
     } catch (reopenError) {
       setError(reopenError.message);
     } finally {
@@ -382,7 +391,7 @@ export default function ManageVenuePage() {
             {['MPP Admin Dashboard calendar', 'Student / Club venue booking calendar', 'Venue availability checking function'].map((item) => <li key={item}><span aria-hidden="true">✓ </span>{item}</li>)}
           </ul>
           <p className="mt-5 text-xs text-[#6B6468]">Students and clubs can only submit new booking requests for available time slots. Confirmed bookings remain locked.</p>
-          <div className="mt-5 flex-1"><SlotRow slot={saved} /></div>
+          <div className="mt-5 max-h-[260px] flex-1 space-y-2 overflow-y-auto">{saved.map((item) => <SlotRow key={item.startHour} slot={item} />)}</div>
           <div className="mt-6 space-y-2.5">
             <button type="button" onClick={() => navigate('/mpp-dashboard/venue-management')} className={`w-full ${PRIMARY}`}>Manage Another Venue</button>
             <button type="button" onClick={() => navigate('/mpp-dashboard')} className={`w-full ${OUTLINE}`}>Return to Admin Dashboard</button>
@@ -401,7 +410,7 @@ export default function ManageVenuePage() {
           onBack={() => setSlotId(null)}
           onReview={() => navigate('/mpp-dashboard/requests', { state: { bookingId: slot.booking.booking_id } })}
           onBlock={(choice) => setDialog({ type: 'block', day, ...choice })}
-          onReopen={() => { setError(''); setDialog({ type: 'reopen', day, startHour: slot.fullStart, endHour: slot.fullEnd, blockId: slot.block.block_id }); }}
+          onReopen={() => { setError(''); setDialog({ type: 'reopen', day, ranges: [{ startHour: slot.fullStart, endHour: slot.fullEnd }], blockId: slot.block.block_id }); }}
         />
       );
     }
@@ -409,7 +418,7 @@ export default function ManageVenuePage() {
     return (
       <div className="flex h-full flex-col">
         <h2 className="text-base font-bold text-[#1F1A1C]">{dayLabel(day)}</h2>
-        <p className="mt-1 text-xs text-[#6B6468]">{draft ? 'Slot marked Unavailable – not saved yet' : 'Select a time slot to view or manage it'}</p>
+        <p className="mt-1 text-xs text-[#6B6468]">{draft ? 'Marked Unavailable – not saved yet' : 'Click a slot to manage it, or tick several to block them together'}</p>
 
         {!ready && schedule.state !== 'error' && <p role="status" className="mt-6 text-sm text-[#6B6468]">Loading slots…</p>}
         {schedule.state === 'error' && (
@@ -420,17 +429,58 @@ export default function ManageVenuePage() {
         )}
         {ready && slots.length === 0 && <p className="mt-6 text-sm text-[#6B6468]">No slots left to manage on this date.</p>}
 
+        {freeHours.length > 0 && !draft && (
+          <div className="mt-3 flex items-center justify-between gap-3 rounded-lg bg-[#FAF8F9] px-2 py-2 text-xs">
+            <label className="flex cursor-pointer items-center gap-2.5 font-semibold text-[#1F1A1C]">
+              <input
+                type="checkbox"
+                checked={allPicked}
+                ref={(element) => { if (element) element.indeterminate = pickedHours.length > 0 && !allPicked; }}
+                onChange={() => setPicked(allPicked ? [] : freeHours)}
+                className="h-4 w-4 cursor-pointer accent-[#7A1F3D]"
+              />
+              Whole day
+            </label>
+            <span className="text-[11px] text-[#6B6468]">{freeHours.length} available slot{freeHours.length === 1 ? '' : 's'}</span>
+          </div>
+        )}
+
         <div className="mt-3 max-h-[430px] space-y-2 overflow-y-auto pr-1">
-          {slots.map((item) => <SlotRow key={item.id} slot={item} selected={item.block?.block_id === 'draft'} rowRef={item.block?.block_id === 'draft' && item.startHour === item.fullStart ? showRow : undefined} disabled={!!draft} onClick={() => { setError(''); setSlotId(item.id); }} />)}
+          {slots.map((item) => {
+            const isDraft = !!item.block?.isDraft;
+            const firstDraft = isDraft && item.startHour === draft?.ranges[0].startHour;
+            return (
+              <div key={item.id} className="flex items-center gap-2.5 pl-2">
+                {!draft && (item.kind === 'available' ? (
+                  <input
+                    type="checkbox"
+                    aria-label={`Select ${hourRangeLabel(item.startHour, item.endHour)}`}
+                    checked={pickedHours.includes(item.startHour)}
+                    onChange={() => setPicked(pickedHours.includes(item.startHour) ? pickedHours.filter((hour) => hour !== item.startHour) : [...pickedHours, item.startHour])}
+                    className="h-4 w-4 shrink-0 cursor-pointer accent-[#7A1F3D]"
+                  />
+                ) : <span className="w-4 shrink-0" />)}
+                <SlotRow slot={item} selected={isDraft || pickedHours.includes(item.startHour)} rowRef={firstDraft ? showRow : undefined} disabled={!!draft} onClick={() => { setError(''); setSlotId(item.id); }} />
+              </div>
+            );
+          })}
         </div>
 
         {draft ? (
           <>
-            <p className="mt-4 text-[11px] text-[#6B6468]">{hourRangeLabel(draft.startHour, draft.endHour)} will be unavailable for new booking requests. Save to apply.</p>
+            <p className="mt-4 text-[11px] text-[#6B6468]">{rangesLabel(draft.ranges)} will be unavailable for new booking requests. Save to apply.</p>
             {error && <p role="alert" className="mt-2 text-xs text-red-700">{error}</p>}
             <div className="mt-3 grid grid-cols-2 gap-3">
               <button type="button" onClick={saveDraft} disabled={saving} className="cursor-pointer rounded-lg bg-[#F2B705] px-4 py-2.5 text-[13px] font-semibold text-[#1F1A1C] hover:bg-yellow-500 disabled:cursor-not-allowed disabled:opacity-50">{saving ? 'Saving…' : 'Save Changes'}</button>
-              <button type="button" disabled={saving} onClick={() => setDialog({ type: 'reopen', isDraft: true, day: draft.day, startHour: draft.startHour, endHour: draft.endHour })} className={OUTLINE}>Reopen Slot</button>
+              <button type="button" disabled={saving} onClick={() => setDialog({ type: 'reopen', isDraft: true, day: draft.day, ranges: draft.ranges })} className={OUTLINE}>{draft.ranges.length > 1 ? 'Reopen Slots' : 'Reopen Slot'}</button>
+            </div>
+          </>
+        ) : pickedHours.length > 0 ? (
+          <>
+            <p className="mt-4 text-[11px] text-[#6B6468]">Only available slots can be ticked. Booked and pending slots are not included.</p>
+            <div className="mt-3 grid grid-cols-[2fr_1fr] gap-3">
+              <button type="button" onClick={() => setDialog({ type: 'block', day, ranges: hoursToRanges(pickedHours), initialReason: REASONS[0], allowPending: false })} className={PRIMARY}>Block Selected ({pickedHours.length})</button>
+              <button type="button" onClick={() => setPicked([])} className={OUTLINE}>Clear</button>
             </div>
           </>
         ) : ready && slots.length > 0 && <p className="mt-4 text-[11px] text-[#6B6468]">Booked slots are locked. Pending requests show a warning before any change.</p>}
@@ -512,7 +562,8 @@ export default function ManageVenuePage() {
           initialReason={dialog.initialReason}
           onCancel={() => setDialog(null)}
           onConfirm={(reason) => {
-            setDraft({ day: dialog.day, startHour: dialog.startHour, endHour: dialog.endHour, allowPending: dialog.allowPending, reason });
+            setDraft({ day: dialog.day, ranges: dialog.ranges, allowPending: dialog.allowPending, reason });
+            setPicked([]);
             setDialog(null);
             setSlotId(null);
             setError('');
