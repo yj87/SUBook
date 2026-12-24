@@ -50,6 +50,28 @@ function malaysiaMidnight(date) {
   return utc.getTime() - 8 * HOUR_MS;
 }
 
+// Whole-hour slots within opening hours, sorted, with slots that touch joined into one.
+// Null when any of them is invalid or two of them overlap.
+function mergeSlots(slots) {
+  if (!Array.isArray(slots) || slots.length === 0 || slots.length > CLOSING_HOUR - OPENING_HOUR) return null;
+  const valid = slots.every((slot) =>
+    Number.isInteger(slot?.startHour) &&
+    Number.isInteger(slot?.endHour) &&
+    slot.startHour >= OPENING_HOUR &&
+    slot.endHour <= CLOSING_HOUR &&
+    slot.startHour < slot.endHour);
+  if (!valid) return null;
+
+  const merged = [];
+  for (const { startHour, endHour } of [...slots].sort((a, b) => a.startHour - b.startHour)) {
+    const last = merged[merged.length - 1];
+    if (last && startHour < last.endHour) return null;
+    if (last && startHour === last.endHour) last.endHour = endHour;
+    else merged.push({ startHour, endHour });
+  }
+  return merged;
+}
+
 // GET /api/venue-blocks
 // Blocks that have not been reopened, soonest first.
 // With ?start and ?end: those inside that range (for the calendar), optionally for one venue_id.
@@ -130,10 +152,12 @@ router.get('/schedule', requireMPPAdmin, async (req, res) => {
 
 // POST /api/venue-blocks
 // MPP admin blocks a venue for whole hours within one day (8 AM to midnight, Malaysia time).
+// Send slots: [{ startHour, endHour }, ...] for several with one reason (all are saved, or none),
+// or just startHour and endHour for one.
 // allowPending: the admin has seen the warning, so undecided requests don't stop the block.
 // Those requests stay pending; they can't be approved while the slot is blocked.
 router.post('/', requireMPPAdmin, async (req, res) => {
-  const { venueId, date, startHour, endHour, reason, allowPending } = req.body || {};
+  const { venueId, date, slots, startHour, endHour, reason, allowPending } = req.body || {};
 
   if (typeof venueId !== 'string' || !UUID_PATTERN.test(venueId)) {
     return fail(res, 400, 'Choose a venue.');
@@ -142,13 +166,8 @@ router.post('/', requireMPPAdmin, async (req, res) => {
   const midnight = malaysiaMidnight(date);
   if (midnight === null) return fail(res, 400, 'Choose a valid date.');
 
-  if (
-    !Number.isInteger(startHour) ||
-    !Number.isInteger(endHour) ||
-    startHour < OPENING_HOUR ||
-    endHour > CLOSING_HOUR ||
-    startHour >= endHour
-  ) {
+  const merged = mergeSlots(slots === undefined ? [{ startHour, endHour }] : slots);
+  if (!merged) {
     return fail(res, 400, 'Choose whole hours between 8 AM and midnight.');
   }
 
@@ -158,8 +177,15 @@ router.post('/', requireMPPAdmin, async (req, res) => {
     return fail(res, 400, `Keep the reason under ${MAX_REASON_LENGTH} characters.`);
   }
 
-  const start = new Date(midnight + startHour * HOUR_MS);
-  const end = new Date(midnight + endHour * HOUR_MS);
+  const times = merged.map((slot) => ({
+    start: new Date(midnight + slot.startHour * HOUR_MS),
+    end: new Date(midnight + slot.endHour * HOUR_MS),
+  }));
+  const { start } = times[0];
+  const { end } = times[times.length - 1];
+  // The queries below cover start to end; only what touches a chosen slot counts.
+  const touchesSlot = (row) =>
+    times.some((slot) => new Date(row.start_time) < slot.end && new Date(row.end_time) > slot.start);
   if (start.getTime() <= Date.now()) {
     return fail(res, 400, 'Choose a time that has not started yet.');
   }
@@ -177,7 +203,7 @@ router.post('/', requireMPPAdmin, async (req, res) => {
     const conflictStatuses = allowPending === true
       ? ACTIVE_BOOKING_STATUSES.filter((status) => !PENDING_STATUSES.includes(status))
       : ACTIVE_BOOKING_STATUSES;
-    const { data: conflicts, error: bookingError } = await supabase
+    const { data: bookings, error: bookingError } = await supabase
       .from('bookings')
       .select('booking_id, booking_ref, event_name, status, start_time, end_time')
       .eq('venue_id', venueId)
@@ -186,38 +212,38 @@ router.post('/', requireMPPAdmin, async (req, res) => {
       .in('status', conflictStatuses)
       .order('start_time', { ascending: true });
     if (bookingError) throw bookingError;
-    if (conflicts?.length) {
+    const conflicts = (bookings || []).filter(touchesSlot);
+    if (conflicts.length) {
       return fail(res, 409, 'This time has an active booking, so it was not blocked.', { conflicts });
     }
 
-    const { data: blocks, error: blockError } = await supabase
+    const { data: existing, error: blockError } = await supabase
       .from('venue_blocks')
-      .select('block_id')
+      .select('block_id, start_time, end_time')
       .eq('venue_id', venueId)
       .is('reopened_at', null)
       .lt('start_time', end.toISOString())
-      .gt('end_time', start.toISOString())
-      .limit(1);
+      .gt('end_time', start.toISOString());
     if (blockError) throw blockError;
-    if (blocks?.length) return fail(res, 409, ALREADY_BLOCKED);
+    if ((existing || []).some(touchesSlot)) return fail(res, 409, ALREADY_BLOCKED);
 
-    const { data: block, error: insertError } = await supabase
+    // One insert, so either every slot is saved or none is.
+    const { data: blocks, error: insertError } = await supabase
       .from('venue_blocks')
-      .insert({
+      .insert(times.map((slot) => ({
         venue_id: venueId,
-        start_time: start.toISOString(),
-        end_time: end.toISOString(),
+        start_time: slot.start.toISOString(),
+        end_time: slot.end.toISOString(),
         reason: trimmedReason,
         blocked_by: req.user.id,
-      })
-      .select('block_id, venue_id, start_time, end_time, reason, created_at')
-      .single();
+      })))
+      .select('block_id, venue_id, start_time, end_time, reason, created_at');
 
     // 23P01: another admin blocked an overlapping time a moment earlier.
     if (insertError?.code === '23P01') return fail(res, 409, ALREADY_BLOCKED);
     if (insertError) throw insertError;
 
-    return res.status(201).json({ success: true, block });
+    return res.status(201).json({ success: true, blocks });
   } catch (error) {
     console.error('Block slot error:', error?.message || error);
     return fail(res, 500, 'Unable to block this slot. Please try again.');

@@ -42,6 +42,23 @@ export const hourRangeLabel = (start, end) => {
   return from.slice(-2) === to.slice(-2) ? `${from.slice(0, -3)} – ${to}` : `${from} – ${to}`;
 };
 
+// Joins ticked hours that touch: [8, 9, 18] becomes 8-10 and 18-19.
+export const hoursToRanges = (hours) => {
+  const ranges = [];
+  [...hours].sort((a, b) => a - b).forEach((hour) => {
+    const last = ranges.at(-1);
+    if (last?.endHour === hour) last.endHour = hour + 1;
+    else ranges.push({ startHour: hour, endHour: hour + 1 });
+  });
+  return ranges;
+};
+
+export const rangesLabel = (ranges) => {
+  const text = ranges.map((range) => hourRangeLabel(range.startHour, range.endHour)).join(', ');
+  const wholeDay = ranges.length === 1 && ranges[0].startHour === DAY_START_HOUR && ranges[0].endHour === DAY_END_HOUR;
+  return wholeDay ? `Whole day (${text})` : text;
+};
+
 // The part of a booking or block that falls on this day, in hours. Null when none does.
 const hoursOnDay = (item, day) => {
   const midnight = dayStart(day);
