@@ -2,7 +2,6 @@
 import { DAY_END_HOUR, DAY_START_HOUR, dateKey } from './bookingCalendar';
 
 const HOUR_MS = 3600000;
-const SLOT_HOURS = 2;
 const PENDING_STATUSES = ['pending', 'pending_approval'];
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -35,7 +34,7 @@ export const monthDays = (month) => {
   return Array.from({ length: 42 }, (_, index) => shiftDay(start, index));
 };
 
-export const hourLabel = (hour) => `${hour % 12 || 12}:00 ${hour % 24 >= 12 ? 'PM' : 'AM'}`;
+const hourLabel = (hour) => `${hour % 12 || 12}:00 ${hour % 24 >= 12 ? 'PM' : 'AM'}`;
 
 export const hourRangeLabel = (start, end) => {
   const from = hourLabel(start);
@@ -67,37 +66,36 @@ export const dayKinds = (day, bookings, blocks) => {
   return ['booked', 'pending', 'blocked'].filter((kind) => kinds.has(kind));
 };
 
-// Every slot of a day in time order. Free time is cut into two-hour slots; each one also carries
-// the whole free stretch it belongs to, so the admin can make it longer or shorter.
+// Every slot of a day in time order, one hour each. A booking or block of several hours gets one slot
+// per hour, with its whole time in fullStart and fullEnd.
 export const buildDaySlots = (day, bookings, blocks, now = new Date()) => {
   const today = dateKey(now);
   const hoursNow = (now.getTime() - dayStart(day)) / HOUR_MS;
   // First hour that has not started yet.
   const firstOpenHour = day < today ? DAY_END_HOUR : Math.max(DAY_START_HOUR, Math.floor(hoursNow) + 1);
 
-  const taken = takenSlots(day, bookings, blocks).map((slot) => ({
-    ...slot,
-    started: slot.startHour < firstOpenHour,
-    ended: slot.endHour <= hoursNow,
-  }));
+  const taken = takenSlots(day, bookings, blocks);
+  const takenHours = taken.flatMap((slot) =>
+    Array.from({ length: slot.endHour - slot.startHour }, (_, index) => {
+      const startHour = slot.startHour + index;
+      return {
+        ...slot,
+        id: `${slot.id}-${startHour}`,
+        startHour,
+        endHour: startHour + 1,
+        fullStart: slot.startHour,
+        fullEnd: slot.endHour,
+        started: startHour < firstOpenHour,
+        ended: slot.endHour <= hoursNow, // The whole booking or block
+      };
+    }));
 
   const free = [];
-  let hour = firstOpenHour;
-  while (hour < DAY_END_HOUR) {
-    const current = hour;
-    const busy = taken.find((slot) => slot.startHour <= current && slot.endHour > current);
-    if (busy) {
-      hour = busy.endHour;
-      continue;
+  for (let hour = firstOpenHour; hour < DAY_END_HOUR; hour += 1) {
+    if (!takenHours.some((slot) => slot.startHour === hour)) {
+      free.push({ id: `free-${hour}`, kind: 'available', startHour: hour, endHour: hour + 1 });
     }
-    const freeUntil = Math.min(DAY_END_HOUR, ...taken.filter((slot) => slot.startHour > current).map((slot) => slot.startHour));
-    for (let start = hour; start < freeUntil;) {
-      const end = Math.min(freeUntil, start + SLOT_HOURS - (start % SLOT_HOURS));
-      free.push({ id: `free-${start}`, kind: 'available', startHour: start, endHour: end, freeFrom: hour, freeUntil });
-      start = end;
-    }
-    hour = freeUntil;
   }
 
-  return [...taken, ...free].sort((a, b) => a.startHour - b.startHour || a.endHour - b.endHour);
+  return [...takenHours, ...free].sort((a, b) => a.startHour - b.startHour);
 };
