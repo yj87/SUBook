@@ -25,7 +25,7 @@ export default function ClubDashboard() {
         .from('clubs')
         .select('club_id, club_name')
         .eq('representative_id', user.id)
-        .single();
+        .maybeSingle();
 
       if (clubError || !clubData) {
         console.log('No club found for this user.');
@@ -34,7 +34,10 @@ export default function ClubDashboard() {
       }
       if (!cancelled) setClub(clubData);
 
-      // 2. Fetch all bookings + count of all events for this club
+      // 2. Fetch ALL bookings + count of all events for this club
+      //    No status filter → every status (pending_approval, confirmed,
+      //    rejected, expired, cancelled, refunded, payment_submitted,
+      //    approved_awaiting_payment) is returned and shown.
       const [bookingsRes, eventsRes] = await Promise.all([
         supabase
           .from('bookings')
@@ -79,6 +82,8 @@ export default function ClubDashboard() {
         return <span className="inline-block bg-[#FFF3CD] text-[#8A6D00] text-xs font-semibold px-3 py-1.5 rounded-lg">Pending Approval</span>;
       case 'approved_awaiting_payment':
         return <span className="inline-block bg-[#FEE2E2] text-[#991B1B] text-xs font-semibold px-3 py-1.5 rounded-lg">Approved – Awaiting Payment</span>;
+      case 'payment_submitted':
+        return <span className="inline-block bg-[#E6F4EA] text-[#17703A] text-xs font-semibold px-3 py-1.5 rounded-lg">Payment Submitted</span>;
       case 'confirmed':
         return <span className="inline-block bg-[#D4F1DC] text-[#17703A] text-xs font-semibold px-3 py-1.5 rounded-lg">Confirmed</span>;
       case 'rejected':
@@ -151,7 +156,7 @@ export default function ClubDashboard() {
           </button>
         </div>
 
-        {/* Booking history */}
+        {/* Booking history — all statuses included */}
         <div className="bg-white rounded-xl border border-[#E3DEE0] shadow-sm p-4 md:p-6">
           <h3 className="text-[#1F1A1C] text-lg md:text-xl font-bold mb-4">Booking History</h3>
 
