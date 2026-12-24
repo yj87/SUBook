@@ -13,6 +13,20 @@ const STATUS_STYLES = {
 
 const FILTERS = ['All Events', 'Upcoming', 'Ongoing', 'Past', 'Cancelled'];
 
+// Helper: compute live status from date/time fields
+function getLiveStatus(ev, nowMs) {
+  if (ev.activity_status === 'Cancelled') return 'Cancelled';
+
+  const start = new Date(`${ev.event_date}T${(ev.start_time || '00:00').slice(0, 5)}:00`);
+  const end   = new Date(`${ev.end_date || ev.event_date}T${(ev.end_time || '23:59').slice(0, 5)}:00`);
+
+  if (isNaN(start) || isNaN(end)) return ev.activity_status || 'Upcoming';
+
+  if (nowMs > end.getTime()) return 'Past';
+  if (nowMs >= start.getTime() && nowMs <= end.getTime()) return 'Ongoing';
+  return 'Upcoming';
+}
+
 export default function PublishedEventsListPage() {
   const navigate = useNavigate();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
@@ -24,6 +38,13 @@ export default function PublishedEventsListPage() {
   const [cancellingId, setCancellingId] = useState(null);
   const [confirmCancelEvent, setConfirmCancelEvent] = useState(null);
 
+  // Tick every 30 seconds so status updates in real time
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => clearInterval(id);
+  }, []);
+
   useEffect(() => {
     (async () => {
       try {
@@ -32,7 +53,7 @@ export default function PublishedEventsListPage() {
 
         const { data, error: qErr } = await supabase
           .from('events')
-          .select('event_id, event_name, event_date, start_time, location, poster_url, activity_status')
+          .select('event_id, event_name, event_date, end_date, start_time, end_time, location, poster_url, activity_status')
           .eq('created_by', user.id)
           .order('event_date', { ascending: false });
 
@@ -46,12 +67,17 @@ export default function PublishedEventsListPage() {
     })();
   }, []);
 
+  const enriched = useMemo(
+    () => events.map(ev => ({ ...ev, liveStatus: getLiveStatus(ev, nowMs) })),
+    [events, nowMs]
+  );
+
   const filtered = useMemo(() => {
     if (filter === 'All Events') {
-      return events.filter(e => e.activity_status !== 'Cancelled');
+      return enriched.filter(e => e.liveStatus !== 'Cancelled');
     }
-    return events.filter(e => e.activity_status === filter);
-  }, [events, filter]);
+    return enriched.filter(e => e.liveStatus === filter);
+  }, [enriched, filter]);
 
   const handleCancelConfirm = async () => {
     if (!confirmCancelEvent) return;
@@ -138,16 +164,17 @@ export default function PublishedEventsListPage() {
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 items-stretch">
                 {filtered.map(ev => {
-                  const badge = STATUS_STYLES[ev.activity_status] || STATUS_STYLES.Upcoming;
+                  const status = ev.liveStatus;
+                  const badge = STATUS_STYLES[status] || STATUS_STYLES.Upcoming;
                   const dateLabel = ev.event_date
                     ? new Intl.DateTimeFormat('en-MY', { day: 'numeric', month: 'short', timeZone: 'Asia/Kuala_Lumpur' }).format(new Date(ev.event_date))
                     : '—';
                   const timeLabel = ev.start_time ? ev.start_time.slice(0, 5) : '—';
 
-                  const isCancelled = ev.activity_status === 'Cancelled';
-                  const isPast = ev.activity_status === 'Past';
-                  const canEdit = ev.activity_status === 'Upcoming' || ev.activity_status === 'Ongoing';
-                  const canCancel = ev.activity_status === 'Upcoming';
+                  const isCancelled = status === 'Cancelled';
+                  const isPast = status === 'Past';
+                  const canEdit = status === 'Upcoming' || status === 'Ongoing';
+                  const canCancel = status === 'Upcoming';
 
                   return (
                     <div
@@ -181,7 +208,7 @@ export default function PublishedEventsListPage() {
                               className="shrink-0 rounded-lg px-2.5 py-1 text-[10px] font-semibold"
                               style={{ backgroundColor: badge.bg, color: badge.text }}
                             >
-                              {ev.activity_status}
+                              {status}
                             </span>
                           </div>
                           <p className="mt-1 text-xs text-[#6B6468] truncate">
