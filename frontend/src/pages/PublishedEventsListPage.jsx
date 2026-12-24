@@ -13,6 +13,29 @@ const STATUS_STYLES = {
 
 const FILTERS = ['All Events', 'Upcoming', 'Ongoing', 'Past', 'Cancelled'];
 
+// Priority for sorting: active first, past/cancelled at the back
+const STATUS_PRIORITY = {
+  Ongoing: 0,
+  Upcoming: 1,
+  Past: 2,
+  Cancelled: 3,
+};
+
+function formatDate(d) {
+  if (!d) return '—';
+  return new Intl.DateTimeFormat('en-MY', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'Asia/Kuala_Lumpur',
+  }).format(new Date(d));
+}
+
+function formatTime(t) {
+  if (!t) return '—';
+  return String(t).slice(0, 5); // HH:MM
+}
+
 export default function PublishedEventsListPage() {
   const navigate = useNavigate();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
@@ -24,33 +47,37 @@ export default function PublishedEventsListPage() {
   const [cancellingId, setCancellingId] = useState(null);
   const [confirmCancelEvent, setConfirmCancelEvent] = useState(null);
 
-  // Initial fetch
+  const fetchEvents = async (silent = false) => {
+    try {
+      if (!silent) setLoading(true);
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error('Not signed in');
+
+      const { data, error: qErr } = await supabase
+        .from('events')
+        .select('event_id, event_name, event_date, end_date, start_time, end_time, location, poster_url, activity_status')
+        .eq('created_by', user.id)
+        .order('event_date', { ascending: false });
+
+      if (qErr) throw qErr;
+      setEvents(data || []);
+      setError('');
+    } catch (err) {
+      if (!silent) setError(err.message);
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  };
+
+  // Initial load
   useEffect(() => {
-    (async () => {
-      try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) throw new Error('Not signed in');
-
-        const { data, error: qErr } = await supabase
-          .from('events')
-          .select('event_id, event_name, event_date, end_date, start_time, end_time, location, poster_url, activity_status')
-          .eq('created_by', user.id)
-          .order('event_date', { ascending: false });
-
-        if (qErr) throw qErr;
-        setEvents(data || []);
-      } catch (err) {
-        setError(err.message);
-      } finally {
-        setLoading(false);
-      }
-    })();
+    fetchEvents();
   }, []);
 
-  // Realtime subscription for activity_status updates
+  // Realtime subscription for UPDATE/INSERT/DELETE on events
   useEffect(() => {
     const channel = supabase
-      .channel('events-status-realtime')
+      .channel('events-live-status')
       .on(
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'events' },
@@ -59,10 +86,22 @@ export default function PublishedEventsListPage() {
           setEvents(prev =>
             prev.map(ev =>
               ev.event_id === updated.event_id
-                ? { ...ev, activity_status: updated.activity_status }
+                ? { ...ev, ...updated }
                 : ev
             )
           );
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'events' },
+        () => fetchEvents(true)
+      )
+      .on(
+        'postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'events' },
+        (payload) => {
+          setEvents(prev => prev.filter(ev => ev.event_id !== payload.old.event_id));
         }
       )
       .subscribe();
@@ -72,11 +111,25 @@ export default function PublishedEventsListPage() {
     };
   }, []);
 
+  // Fallback polling every 15s in case cron/Realtime lags
+  useEffect(() => {
+    const id = setInterval(() => fetchEvents(true), 15_000);
+    return () => clearInterval(id);
+  }, []);
+
   const filtered = useMemo(() => {
-    if (filter === 'All Events') {
-      return events.filter(e => e.activity_status !== 'Cancelled');
-    }
-    return events.filter(e => e.activity_status === filter);
+    const list =
+      filter === 'All Events'
+        ? events.filter(e => e.activity_status !== 'Cancelled')
+        : events.filter(e => e.activity_status === filter);
+
+    return [...list].sort((a, b) => {
+      const pa = STATUS_PRIORITY[a.activity_status] ?? 99;
+      const pb = STATUS_PRIORITY[b.activity_status] ?? 99;
+      if (pa !== pb) return pa - pb;
+      // Within same status: newest event_date first
+      return new Date(b.event_date) - new Date(a.event_date);
+    });
   }, [events, filter]);
 
   const handleCancelConfirm = async () => {
@@ -164,12 +217,11 @@ export default function PublishedEventsListPage() {
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 items-stretch">
                 {filtered.map(ev => {
-                  const status = ev.activity_status;
+                  const status = ev.activity_status || 'Upcoming';
                   const badge = STATUS_STYLES[status] || STATUS_STYLES.Upcoming;
-                  const dateLabel = ev.event_date
-                    ? new Intl.DateTimeFormat('en-MY', { day: 'numeric', month: 'short', timeZone: 'Asia/Kuala_Lumpur' }).format(new Date(ev.event_date))
-                    : '—';
-                  const timeLabel = ev.start_time ? ev.start_time.slice(0, 5) : '—';
+
+                  const startLabel = `${formatDate(ev.event_date)} · ${formatTime(ev.start_time)}`;
+                  const endLabel = `${formatDate(ev.end_date || ev.event_date)} · ${formatTime(ev.end_time)}`;
 
                   const isCancelled = status === 'Cancelled';
                   const isPast = status === 'Past';
@@ -211,9 +263,13 @@ export default function PublishedEventsListPage() {
                               {status}
                             </span>
                           </div>
-                          <p className="mt-1 text-xs text-[#6B6468] truncate">
-                            {dateLabel} · {timeLabel} · {ev.location || '—'}
-                          </p>
+
+                          {/* Start & End Date/Time */}
+                          <div className="mt-2 text-xs text-[#6B6468] space-y-0.5">
+                            <p className="truncate"><span className="font-semibold text-[#1F1A1C]">Start:</span> {startLabel}</p>
+                            <p className="truncate"><span className="font-semibold text-[#1F1A1C]">End:</span> {endLabel}</p>
+                            <p className="truncate">{ev.location || '—'}</p>
+                          </div>
                         </div>
 
                         <div className="mt-4 flex items-center gap-2">
