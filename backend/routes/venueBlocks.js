@@ -46,12 +46,13 @@ function malaysiaMidnight(date) {
 }
 
 // GET /api/venue-blocks
-// Recorded blocks that have not ended yet, soonest first.
+// Blocks still in force (not reopened, not ended), soonest first.
 router.get('/', requireMPPAdmin, async (req, res) => {
   try {
     const { data: blocks, error } = await supabase
       .from('venue_blocks')
-      .select('block_id, venue_id, start_time, end_time, reason, created_at, venues (venue_name), profiles (full_name)')
+      .select('block_id, venue_id, start_time, end_time, reason, created_at, venues (venue_name), profiles!venue_blocks_blocked_by_fkey (full_name)')
+      .is('reopened_at', null)
       .gt('end_time', new Date().toISOString())
       .order('start_time', { ascending: true });
     if (error) throw error;
@@ -124,6 +125,7 @@ router.post('/', requireMPPAdmin, async (req, res) => {
       .from('venue_blocks')
       .select('block_id')
       .eq('venue_id', venueId)
+      .is('reopened_at', null)
       .lt('start_time', end.toISOString())
       .gt('end_time', start.toISOString())
       .limit(1);
@@ -153,18 +155,20 @@ router.post('/', requireMPPAdmin, async (req, res) => {
   }
 });
 
-// DELETE /api/venue-blocks/:blockId
-// MPP admin reopens a blocked slot. Blocks that have ended are kept as a record.
-router.delete('/:blockId', requireMPPAdmin, async (req, res) => {
+// POST /api/venue-blocks/:blockId/reopen
+// MPP admin reopens a blocked slot. The row is kept as history, marked with who and when.
+router.post('/:blockId/reopen', requireMPPAdmin, async (req, res) => {
   const { blockId } = req.params;
   if (!UUID_PATTERN.test(blockId)) return fail(res, 400, 'Valid block ID is required.');
 
   try {
+    const now = new Date().toISOString();
     const { data: block, error } = await supabase
       .from('venue_blocks')
-      .delete()
+      .update({ reopened_at: now, reopened_by: req.user.id })
       .eq('block_id', blockId)
-      .gt('end_time', new Date().toISOString())
+      .is('reopened_at', null)
+      .gt('end_time', now)
       .select('block_id')
       .maybeSingle();
     if (error) throw error;

@@ -8,8 +8,8 @@ const LABEL = 'block text-xs font-semibold text-[#6B6468]';
 const formatHour = (hour) => `${hour % 12 || 12}:00 ${hour % 24 >= 12 ? 'PM' : 'AM'}`;
 const hoursBetween = (first, last) => Array.from({ length: last - first + 1 }, (_, index) => first + index);
 
-// loadBlocks returns the recorded blocks that have not ended yet.
-// onReopen removes one block by its id.
+// loadBlocks returns the blocks still in force.
+// onReopen reopens one block by its id.
 // onBlock saves the block. It rejects with an Error, which may carry the `conflicts` (bookings) in the way.
 export default function BlockSlotModal({ venues, initialVenueId = '', loadBlocks, onBlock, onReopen, onClose }) {
   const [venueId, setVenueId] = useState(initialVenueId);
