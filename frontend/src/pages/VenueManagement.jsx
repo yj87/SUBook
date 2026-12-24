@@ -218,10 +218,10 @@ export default function M14VenueManagement() {
             return (
               <div
                 key={venue.venue_id}
-                className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-[#E3DEE0] bg-white"
+                className="flex flex-col overflow-hidden rounded-xl border border-[#E3DEE0] bg-white"
               >
-                {/* Image header — fixed 2:1 aspect ratio so the box scales with card width */}
-                <div className="aspect-[2/1] w-full shrink-0 bg-[#E9DDE1]">
+                {/* Image header */}
+                <div className="h-[100px] shrink-0 bg-[#E9DDE1]">
                   {photo && (
                     <img
                       src={`/venue-images/${photo}`}
@@ -232,7 +232,7 @@ export default function M14VenueManagement() {
                   )}
                 </div>
 
-                <div className="flex min-w-0 flex-1 flex-col p-5">
+                <div className="flex flex-1 flex-col p-5">
                   <h2 className="truncate text-[15px] font-bold text-[#1F1A1C]" title={venue.venue_name}>
                     {venue.venue_name}
                   </h2>
@@ -255,13 +255,16 @@ export default function M14VenueManagement() {
                     </p>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={() => setSelectedVenue(venue)}
-                    className="mt-auto w-full cursor-pointer rounded-lg bg-[#7A1F3D] py-2.5 text-[13px] font-semibold text-white hover:bg-[#651830]"
-                  >
-                    Manage
-                  </button>
+                  {/* Pinned to bottom with a guaranteed gap above */}
+                  <div className="mt-auto pt-5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedVenue(venue)}
+                      className="w-full cursor-pointer rounded-lg bg-[#7A1F3D] py-2.5 text-[13px] font-semibold text-white hover:bg-[#651830]"
+                    >
+                      Manage
+                    </button>
+                  </div>
                 </div>
               </div>
             );
