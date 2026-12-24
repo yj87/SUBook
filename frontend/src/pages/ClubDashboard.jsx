@@ -5,28 +5,11 @@ import ProfileModal from '../components/ProfileModal';
 import TopNavbar from '../components/TopNavbar';
 import FloatingChatButton from '../components/FloatingChatButton';
 
-// Compute the event's lifecycle status from its date/time fields.
-function computeEventStatus(event) {
-  if (event.activity_status === 'Cancelled') return 'Cancelled';
-
-  const now = new Date();
-  const start = new Date(`${event.event_date}T${event.start_time}`);
-  const end = new Date(`${event.end_date}T${event.end_time}`);
-
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
-    return event.activity_status || 'Upcoming';
-  }
-
-  if (now < start) return 'Upcoming';
-  if (now >= start && now <= end) return 'Ongoing';
-  return 'Past';
-}
-
 export default function ClubDashboard() {
   const navigate = useNavigate();
   const [club, setClub] = useState(null);
   const [bookings, setBookings] = useState([]);
-  const [events, setEvents] = useState([]);
+  const [eventsCount, setEventsCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
 
@@ -51,7 +34,7 @@ export default function ClubDashboard() {
       }
       if (!cancelled) setClub(clubData);
 
-      // 2. Fetch bookings + events for this club
+      // 2. Fetch all bookings + count of all events for this club
       const [bookingsRes, eventsRes] = await Promise.all([
         supabase
           .from('bookings')
@@ -64,13 +47,13 @@ export default function ClubDashboard() {
           .order('submitted_at', { ascending: false }),
         supabase
           .from('events')
-          .select('event_id, event_date, end_date, start_time, end_time, activity_status')
+          .select('event_id', { count: 'exact', head: true })
           .eq('club_id', clubData.club_id),
       ]);
 
       if (!cancelled) {
         if (!bookingsRes.error) setBookings(bookingsRes.data || []);
-        if (!eventsRes.error) setEvents(eventsRes.data || []);
+        if (!eventsRes.error) setEventsCount(eventsRes.count || 0);
         setLoading(false);
       }
     };
@@ -111,13 +94,10 @@ export default function ClubDashboard() {
     }
   };
 
-  // Derived counts
+  // Derived counts — total means every row, regardless of status
+  const totalBookingsCount = bookings.length;
   const upcomingBookingsCount = bookings.filter((b) => b.status === 'confirmed').length;
   const pendingApprovalsCount = bookings.filter((b) => b.status === 'pending_approval').length;
-  const upcomingEventsCount = events.filter((e) => {
-    const s = computeEventStatus(e);
-    return s === 'Upcoming' || s === 'Ongoing';
-  }).length;
 
   return (
     <div className="min-h-screen bg-[#F6F4F5] flex flex-col">
@@ -133,7 +113,7 @@ export default function ClubDashboard() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
           <div className="bg-white p-5 rounded-xl border border-[#E3DEE0] shadow-sm">
             <p className="text-[#6B6468] text-xs font-semibold mb-2">Total Bookings</p>
-            <p className="text-[#7A1F3D] text-[28px] font-bold">{loading ? '...' : bookings.length}</p>
+            <p className="text-[#7A1F3D] text-[28px] font-bold">{loading ? '...' : totalBookingsCount}</p>
           </div>
           <div className="bg-white p-5 rounded-xl border border-[#E3DEE0] shadow-sm">
             <p className="text-[#6B6468] text-xs font-semibold mb-2">Upcoming Bookings</p>
@@ -145,7 +125,7 @@ export default function ClubDashboard() {
           </div>
           <div className="bg-white p-5 rounded-xl border border-[#E3DEE0] shadow-sm">
             <p className="text-[#6B6468] text-xs font-semibold mb-2">Published Events</p>
-            <p className="text-[#7A1F3D] text-[28px] font-bold">{loading ? '...' : upcomingEventsCount}</p>
+            <p className="text-[#7A1F3D] text-[28px] font-bold">{loading ? '...' : eventsCount}</p>
           </div>
         </div>
 
