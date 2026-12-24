@@ -46,15 +46,32 @@ function malaysiaMidnight(date) {
 }
 
 // GET /api/venue-blocks
-// Blocks still in force (not reopened, not ended), soonest first.
+// Blocks that have not been reopened, soonest first.
+// With ?start and ?end: those inside that range (for the calendar), optionally for one venue_id.
+// Without them: those that have not ended yet.
 router.get('/', requireMPPAdmin, async (req, res) => {
+  const { start, end, venue_id: venueId } = req.query;
+  const hasRange = start !== undefined || end !== undefined;
+  const rangeStart = new Date(start);
+  const rangeEnd = new Date(end);
+  // Also false when either date is invalid.
+  if (hasRange && !(rangeStart < rangeEnd)) {
+    return fail(res, 400, 'Valid start and end dates are required.');
+  }
+  if (venueId !== undefined && !UUID_PATTERN.test(venueId)) {
+    return fail(res, 400, 'Valid venue ID is required.');
+  }
+
   try {
-    const { data: blocks, error } = await supabase
+    let query = supabase
       .from('venue_blocks')
       .select('block_id, venue_id, start_time, end_time, reason, created_at, venues (venue_name), profiles!venue_blocks_blocked_by_fkey (full_name)')
       .is('reopened_at', null)
-      .gt('end_time', new Date().toISOString())
-      .order('start_time', { ascending: true });
+      .gt('end_time', (hasRange ? rangeStart : new Date()).toISOString());
+    if (hasRange) query = query.lt('start_time', rangeEnd.toISOString());
+    if (venueId) query = query.eq('venue_id', venueId);
+
+    const { data: blocks, error } = await query.order('start_time', { ascending: true });
     if (error) throw error;
 
     return res.status(200).json({ success: true, blocks: blocks || [] });

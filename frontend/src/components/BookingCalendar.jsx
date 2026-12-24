@@ -8,11 +8,29 @@ import {
   formatTime,
   getDayIndex,
   getHourlyPosition,
+  normalizeBlock,
   normalizeBooking,
 } from '../utils/bookingCalendar';
+import BlockDetailsModal from './BlockDetailsModal';
 import { BOOKING_STATUS_TONE_CLASSES, getBookingStatusStyle } from '../utils/bookingStatusStyles';
 
 function BookingCard({ booking, onSelect, compact = false, style }) {
+  if (booking.isBlock) {
+    const time = `${formatTime(booking.start)}–${formatTime(booking.end)}`;
+    return (
+      <button
+        type="button"
+        title={`Blocked · ${booking.venueName} · ${time} · ${booking.title}`}
+        onClick={() => onSelect(booking)}
+        style={style}
+        className="cursor-pointer absolute z-[2] flex min-w-0 flex-col justify-start overflow-hidden rounded-md border border-l-4 border-red-600 bg-red-100 p-1.5 text-left text-red-800 shadow-sm transition hover:z-10 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-[#7A1F3D]"
+      >
+        <span className="block w-full truncate text-[10px] font-bold leading-tight">Blocked</span>
+        <span className="block w-full truncate text-[9px] leading-tight">{booking.venueName}</span>
+        {!compact && <span className="block w-full truncate text-[8px] leading-tight opacity-80">{time}</span>}
+      </button>
+    );
+  }
   const status = getBookingStatusStyle(booking.status);
   return (
     <button
@@ -59,9 +77,14 @@ function BookingDetails({ booking, onClose }) {
   );
 }
 
-export default function BookingCalendar({ days, bookings, loading, error, onRetry }) {
+const NO_BLOCKS = [];
+
+export default function BookingCalendar({ days, bookings, blocks = NO_BLOCKS, loading, error, onRetry }) {
   const [selectedBooking, setSelectedBooking] = useState(null);
-  const normalized = useMemo(() => bookings.map(normalizeBooking), [bookings]);
+  const normalized = useMemo(
+    () => [...blocks.map(normalizeBlock), ...bookings.map(normalizeBooking)],
+    [blocks, bookings],
+  );
   const allDay = normalized.filter((booking) => booking.type === 'daily');
   const hourly = normalized.filter((booking) => booking.type !== 'daily');
   const hours = Array.from({ length: DAY_END_HOUR - DAY_START_HOUR }, (_, index) => DAY_START_HOUR + index);
@@ -110,7 +133,8 @@ export default function BookingCalendar({ days, bookings, loading, error, onRetr
           </div>}
         </div>
       </div>
-      <BookingDetails booking={selectedBooking} onClose={() => setSelectedBooking(null)} />
+      <BlockDetailsModal block={selectedBooking?.isBlock ? selectedBooking : null} onClose={() => setSelectedBooking(null)} />
+      <BookingDetails booking={selectedBooking?.isBlock ? null : selectedBooking} onClose={() => setSelectedBooking(null)} />
     </>
   );
 }

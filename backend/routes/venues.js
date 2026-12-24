@@ -336,6 +336,30 @@ router.get(
         });
       }
 
+      // Slots an MPP admin has blocked and not reopened
+      const {
+        data: blocks,
+        error: blockError,
+      } = await supabase
+        .from('venue_blocks')
+        .select('start_time, end_time')
+        .eq('venue_id', venueId)
+        .is('reopened_at', null)
+        .lt('start_time', monthEnd.toISOString())
+        .gt('end_time', monthStart.toISOString());
+
+      if (blockError) {
+        console.error(
+          'Blocked slot availability query error:',
+          blockError.message
+        );
+
+        return res.status(500).json({
+          success: false,
+          error: 'Unable to retrieve booking availability',
+        });
+      }
+
       // ====================================
       // STEP 4: SHARED VENUE SETTINGS
       // ====================================
@@ -418,6 +442,21 @@ router.get(
             } else {
               remaining = 1;
             }
+          }
+
+          // A blocked slot can't be booked, whatever its bookings are.
+          const isBlocked = (blocks ?? []).some((block) =>
+            isOverlapping(
+              block.start_time,
+              block.end_time,
+              slotStart,
+              slotEnd
+            )
+          );
+
+          if (isBlocked) {
+            status = 'unavailable';
+            remaining = 0;
           }
 
           // =================================

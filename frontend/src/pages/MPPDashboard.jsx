@@ -7,9 +7,20 @@ import BookingCalendar from '../components/BookingCalendar';
 import { API_BASE_URL } from '../config/api';
 import { addDays, dateKey, getMalaysiaWeek } from '../utils/bookingCalendar';
 
+// "21 - 27 Dec 2026". The start only repeats the month or year when it differs from the end.
+const formatWeekRange = (start, end) => {
+  const month = (date) => date.toLocaleDateString('en-GB', { month: 'short' });
+  const sameYear = start.getFullYear() === end.getFullYear();
+  const sameMonth = sameYear && start.getMonth() === end.getMonth();
+  const startText = [start.getDate(), !sameMonth && month(start), !sameYear && start.getFullYear()].filter(Boolean).join(' ');
+  return `${startText} - ${end.getDate()} ${month(end)} ${end.getFullYear()}`;
+};
+
 export default function MPPDashboard() {
   const [stats, setStats] = useState({ total: 0, pending: 0, confirmed: 0 });
   const [bookings, setBookings] = useState([]);
+  const [blocks, setBlocks] = useState([]);
+  const [blocksFailed, setBlocksFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [calendarError, setCalendarError] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
@@ -22,11 +33,7 @@ export default function MPPDashboard() {
   const popoverRef = useRef(null);
   const weekDays = useMemo(() => getMalaysiaWeek(), []);
 
-  const startDay = weekDays[0].getDate();
-  const endDay = weekDays[6].getDate();
-  const month = weekDays[0].toLocaleDateString('en-GB', { month: 'short' });
-  const year = weekDays[0].getFullYear();
-  const dateRangeStr = `${startDay} - ${endDay} ${month} ${year}`;
+  const dateRangeStr = formatWeekRange(weekDays[0], weekDays[6]);
 
   useEffect(() => {
     let cancelled = false;
@@ -93,6 +100,35 @@ export default function MPPDashboard() {
     };
 
     fetchDashboardData();
+    return () => { cancelled = true; };
+  }, [refreshKey, weekDays]);
+
+  // Slots blocked by MPP load separately: if they fail, the bookings still show.
+  useEffect(() => {
+    let cancelled = false;
+
+    const fetchBlocks = async () => {
+      try {
+        const start = new Date(`${dateKey(weekDays[0])}T00:00:00+08:00`);
+        const query = new URLSearchParams({ start: start.toISOString(), end: addDays(start, 7).toISOString() });
+        const { data: { session } } = await supabase.auth.getSession();
+        const response = await fetch(`${API_BASE_URL}/api/venue-blocks?${query}`, {
+          headers: { Authorization: `Bearer ${session?.access_token}` },
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || 'Unable to load blocked slots');
+        if (cancelled) return;
+        setBlocks(body.blocks || []);
+        setBlocksFailed(false);
+      } catch (error) {
+        if (cancelled) return;
+        console.error('Blocked slots:', error);
+        setBlocks([]);
+        setBlocksFailed(true);
+      }
+    };
+
+    fetchBlocks();
     return () => { cancelled = true; };
   }, [refreshKey, weekDays]);
 
@@ -234,9 +270,15 @@ export default function MPPDashboard() {
           </div>
 
           <div className="min-h-0 flex-grow overflow-auto pb-1">
+            {blocksFailed && !calendarError && (
+              <p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                Blocked slots could not be loaded, so they are not shown here.
+              </p>
+            )}
             <BookingCalendar
               days={weekDays}
               bookings={bookings}
+              blocks={blocks}
               loading={loading}
               error={calendarError}
               onRetry={() => setRefreshKey((value) => value + 1)}
