@@ -42,7 +42,22 @@ export const hourRangeLabel = (start, end) => {
   return from.slice(-2) === to.slice(-2) ? `${from.slice(0, -3)} – ${to}` : `${from} – ${to}`;
 };
 
-// Joins ticked hours that touch: [8, 9, 18] becomes 8-10 and 18-19.
+// Which hours are selected after clicking one. Same rules as the booking page: a neighbour extends the
+// selection, either end shrinks it, a slot in the middle cuts it there, and any other slot starts again.
+export const pickHour = (current, hour) => {
+  const picked = [...current].sort((a, b) => a - b);
+  const first = picked[0];
+  const last = picked.at(-1);
+  // Whole day can have gaps where bookings are; clicking a slot then starts a normal selection.
+  if (picked.length === 0 || last - first !== picked.length - 1) return [hour];
+  if (hour === first) return picked.slice(1);
+  if (hour === last) return picked.slice(0, -1);
+  if (hour > first && hour < last) return picked.filter((item) => item < hour);
+  if (hour === first - 1 || hour === last + 1) return [...picked, hour];
+  return [hour];
+};
+
+// Joins selected hours that touch: [8, 9, 18] becomes 8-10 and 18-19.
 export const hoursToRanges = (hours) => {
   const ranges = [];
   [...hours].sort((a, b) => a - b).forEach((hour) => {
