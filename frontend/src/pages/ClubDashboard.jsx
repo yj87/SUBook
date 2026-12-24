@@ -64,13 +64,8 @@ export default function ClubDashboard() {
           .order('submitted_at', { ascending: false }),
         supabase
           .from('events')
-          .select(`
-            event_id, event_name, event_date, end_date, start_time, end_time,
-            activity_status, category, location, poster_url,
-            expected_attendees, registration_link, created_at
-          `)
-          .eq('club_id', clubData.club_id)
-          .order('event_date', { ascending: true }),
+          .select('event_id, event_date, end_date, start_time, end_time, activity_status')
+          .eq('club_id', clubData.club_id),
       ]);
 
       if (!cancelled) {
@@ -95,15 +90,6 @@ export default function ClubDashboard() {
     return `${dateStr} · ${startTime}–${endTime}`;
   };
 
-  const formatEventDateTime = (event) => {
-    const start = new Date(`${event.event_date}T${event.start_time}`);
-    const end = new Date(`${event.end_date}T${event.end_time}`);
-    const dateStr = start.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-    const startTime = start.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }).replace(':00', '');
-    const endTime = end.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }).replace(':00', '');
-    return `${dateStr} · ${startTime}–${endTime}`;
-  };
-
   const getStatusBadge = (status) => {
     switch (status) {
       case 'pending_approval':
@@ -120,21 +106,6 @@ export default function ClubDashboard() {
         return <span className="inline-block bg-gray-200 text-gray-700 text-xs font-semibold px-3 py-1.5 rounded-lg">Expired</span>;
       case 'refunded':
         return <span className="inline-block bg-[#E5E5E5] text-[#6B6468] text-xs font-semibold px-3 py-1.5 rounded-lg">Refunded</span>;
-      default:
-        return <span className="inline-block bg-gray-200 text-gray-700 text-xs font-semibold px-3 py-1.5 rounded-lg">{status}</span>;
-    }
-  };
-
-  const getEventStatusBadge = (status) => {
-    switch (status) {
-      case 'Upcoming':
-        return <span className="inline-block bg-[#DCE8FF] text-[#1F4FA3] text-xs font-semibold px-3 py-1.5 rounded-lg">Upcoming</span>;
-      case 'Ongoing':
-        return <span className="inline-block bg-[#FFF3CD] text-[#8A6D00] text-xs font-semibold px-3 py-1.5 rounded-lg">Ongoing</span>;
-      case 'Past':
-        return <span className="inline-block bg-gray-200 text-gray-700 text-xs font-semibold px-3 py-1.5 rounded-lg">Past</span>;
-      case 'Cancelled':
-        return <span className="inline-block bg-[#FFE5E5] text-[#D32F2F] text-xs font-semibold px-3 py-1.5 rounded-lg">Cancelled</span>;
       default:
         return <span className="inline-block bg-gray-200 text-gray-700 text-xs font-semibold px-3 py-1.5 rounded-lg">{status}</span>;
     }
@@ -201,7 +172,7 @@ export default function ClubDashboard() {
         </div>
 
         {/* Booking history */}
-        <div className="bg-white rounded-xl border border-[#E3DEE0] shadow-sm p-4 md:p-6 mb-8">
+        <div className="bg-white rounded-xl border border-[#E3DEE0] shadow-sm p-4 md:p-6">
           <h3 className="text-[#1F1A1C] text-lg md:text-xl font-bold mb-4">Booking History</h3>
 
           <div className="w-full overflow-x-auto">
@@ -245,53 +216,6 @@ export default function ClubDashboard() {
                       </td>
                     </tr>
                   ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        {/* Published events */}
-        <div className="bg-white rounded-xl border border-[#E3DEE0] shadow-sm p-4 md:p-6">
-          <h3 className="text-[#1F1A1C] text-lg md:text-xl font-bold mb-4">My Published Events</h3>
-
-          <div className="w-full overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[700px]">
-              <thead>
-                <tr className="border-b border-[#E3DEE0]">
-                  <th className="py-3 text-[#1F1A1C] text-sm font-semibold">Event Name</th>
-                  <th className="py-3 text-[#1F1A1C] text-sm font-semibold">Category</th>
-                  <th className="py-3 text-[#1F1A1C] text-sm font-semibold">Date &amp; Time</th>
-                  <th className="py-3 text-[#1F1A1C] text-sm font-semibold">Location</th>
-                  <th className="py-3 text-[#1F1A1C] text-sm font-semibold">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {loading ? (
-                  <tr><td colSpan="5" className="py-8 text-center text-[#6B6468]">Loading events...</td></tr>
-                ) : events.length === 0 ? (
-                  <tr><td colSpan="5" className="py-8 text-center text-[#6B6468]">No published events yet.</td></tr>
-                ) : (
-                  events.map((event) => {
-                    const status = computeEventStatus(event);
-                    return (
-                      <tr key={event.event_id} className="border-b border-[#E3DEE0] last:border-0">
-                        <td className="py-4 text-[#1F1A1C] text-sm font-semibold">
-                          {event.event_name}
-                        </td>
-                        <td className="py-4 text-[#6B6468] text-[13px]">
-                          {event.category || '—'}
-                        </td>
-                        <td className="py-4 text-[#6B6468] text-[13px]">
-                          {formatEventDateTime(event)}
-                        </td>
-                        <td className="py-4 text-[#6B6468] text-[13px]">
-                          {event.location || '—'}
-                        </td>
-                        <td className="py-4">{getEventStatusBadge(status)}</td>
-                      </tr>
-                    );
-                  })
                 )}
               </tbody>
             </table>
