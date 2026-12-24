@@ -6,7 +6,7 @@ import { API_BASE_URL } from '../config/api';
 import { supabase } from '../supabaseClient';
 import { dateKey } from '../utils/bookingCalendar';
 import {
-  buildDaySlots, dayKinds, dayLabel, hourRangeLabel, hoursToRanges, monthDays, monthLabel, rangesLabel, shiftDay, shiftMonth,
+  buildDaySlots, dayKinds, dayLabel, hourRangeLabel, hoursToRanges, monthDays, monthLabel, pickHour, rangesLabel, shiftDay, shiftMonth,
 } from '../utils/venueSlots';
 
 const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
@@ -55,20 +55,20 @@ function Badge({ kind }) {
 
 const showRow = (element) => element?.scrollIntoView?.({ block: 'nearest' });
 
-function SlotRow({ slot, onClick, disabled, selected, rowRef }) {
-  const className = `flex w-full min-w-0 items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-left ${KINDS[slot.kind].row} ${selected ? 'border-[#7A1F3D]' : ''}`;
+function SlotRow({ slot, onClick, disabled, selected, picked, rowRef }) {
+  const className = `flex w-full min-w-0 items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-left ${picked ? 'border-[#6DAB7A] bg-[#CDEFD6]' : KINDS[slot.kind].row} ${selected ? 'border-[#7A1F3D]' : ''}`;
   const content = (
     <>
       <span className="min-w-0">
         <span className="block text-[13px] font-semibold text-[#1F1A1C]">{hourRangeLabel(slot.startHour, slot.endHour)}</span>
         <span className="block truncate text-[11px] text-[#6B6468]">{describe(slot)}</span>
       </span>
-      <Badge kind={slot.kind} />
+      {picked ? <span className="shrink-0 px-1 text-[11px] font-semibold text-[#17703A]">Selected</span> : <Badge kind={slot.kind} />}
     </>
   );
   if (!onClick) return <div className={className}>{content}</div>;
   return (
-    <button ref={rowRef} type="button" onClick={onClick} disabled={disabled} className={`${className} ${disabled ? 'cursor-not-allowed' : 'cursor-pointer hover:border-[#7A1F3D]'}`}>
+    <button ref={rowRef} type="button" aria-pressed={slot.kind === 'available' ? !!picked : undefined} onClick={onClick} disabled={disabled} className={`${className} ${disabled ? 'cursor-not-allowed' : 'cursor-pointer hover:border-[#7A1F3D]'}`}>
       {content}
     </button>
   );
@@ -164,6 +164,8 @@ function SlotPanel({ slot, venueName, day, onBlock, onReopen, onReview, onBack }
   const isFree = slot.kind === 'available';
   const isBlocked = slot.kind === 'blocked';
   const [action, setAction] = useState(isBlocked ? 'reopen' : 'block');
+  // Selected free slots come as ranges; anything else is a single hour.
+  const ranges = slot.ranges || [{ startHour: slot.startHour, endHour: slot.endHour }];
   const severalHours = !isFree && slot.fullEnd - slot.fullStart > 1;
   const fullTime = isFree ? '' : hourRangeLabel(slot.fullStart, slot.fullEnd);
 
@@ -176,7 +178,7 @@ function SlotPanel({ slot, venueName, day, onBlock, onReopen, onReview, onBack }
 
   const confirm = () => {
     if (isBlocked) onReopen();
-    else onBlock({ ranges: [{ startHour: slot.startHour, endHour: slot.endHour }], initialReason: action === 'unavailable' ? REASONS[2] : REASONS[0], allowPending: slot.kind === 'pending' });
+    else onBlock({ ranges, initialReason: action === 'unavailable' ? REASONS[2] : REASONS[0], allowPending: slot.kind === 'pending' });
   };
 
   return (
@@ -187,7 +189,7 @@ function SlotPanel({ slot, venueName, day, onBlock, onReopen, onReview, onBack }
       <dl className="mt-4 space-y-3">
         <Detail label="Selected venue">{venueName}</Detail>
         <Detail label="Selected date">{dayLabel(day)}</Detail>
-        <Detail label="Time slot">{hourRangeLabel(slot.startHour, slot.endHour)}</Detail>
+        <Detail label="Time slot">{rangesLabel(ranges)}</Detail>
         <Detail label="Current status"><Badge kind={slot.kind} /></Detail>
       </dl>
 
@@ -263,7 +265,8 @@ export default function ManageVenuePage() {
   const [schedule, setSchedule] = useState({ state: 'loading', month: '', bookings: [], blocks: [] });
   const [slotId, setSlotId] = useState(null);
   const [dialog, setDialog] = useState(null); // null | { type: 'block', ... } | { type: 'reopen', ... }
-  const [picked, setPicked] = useState([]); // First hour of each ticked slot
+  const [picked, setPicked] = useState([]); // First hour of each selected free slot
+  const [managing, setManaging] = useState(false); // Continue was clicked for the selected slots
   const [draft, setDraft] = useState(null); // Slots that are blocked but not saved yet, with their reason
   const [saved, setSaved] = useState(null); // The slots shown on "Changes saved"
   const [saving, setSaving] = useState(false);
@@ -325,6 +328,7 @@ export default function ManageVenuePage() {
     setMonth(next.slice(0, 7));
     setSlotId(null);
     setPicked([]);
+    setManaging(false);
     setSaved(null);
     setError('');
   };
@@ -400,14 +404,15 @@ export default function ManageVenuePage() {
       );
     }
 
-    if (slot && !draft) {
+    const managed = slot || (managing && pickedHours.length > 0 ? { id: 'selected', kind: 'available', ranges: hoursToRanges(pickedHours) } : null);
+    if (managed && !draft) {
       return (
         <SlotPanel
-          key={`${day}-${slot.id}`}
-          slot={slot}
+          key={`${day}-${managed.id}`}
+          slot={managed}
           venueName={venueName}
           day={day}
-          onBack={() => setSlotId(null)}
+          onBack={() => { setSlotId(null); setManaging(false); }}
           onReview={() => navigate('/mpp-dashboard/requests', { state: { bookingId: slot.booking.booking_id } })}
           onBlock={(choice) => setDialog({ type: 'block', day, ...choice })}
           onReopen={() => { setError(''); setDialog({ type: 'reopen', day, ranges: [{ startHour: slot.fullStart, endHour: slot.fullEnd }], blockId: slot.block.block_id }); }}
@@ -418,7 +423,7 @@ export default function ManageVenuePage() {
     return (
       <div className="flex h-full flex-col">
         <h2 className="text-base font-bold text-[#1F1A1C]">{dayLabel(day)}</h2>
-        <p className="mt-1 text-xs text-[#6B6468]">{draft ? 'Marked Unavailable – not saved yet' : 'Click a slot to manage it, or tick several to block them together'}</p>
+        <p className="mt-1 text-xs text-[#6B6468]">{draft ? 'Marked Unavailable – not saved yet' : 'Select one or more consecutive slots, or the whole day'}</p>
 
         {!ready && schedule.state !== 'error' && <p role="status" className="mt-6 text-sm text-[#6B6468]">Loading slots…</p>}
         {schedule.state === 'error' && (
@@ -435,7 +440,6 @@ export default function ManageVenuePage() {
               <input
                 type="checkbox"
                 checked={allPicked}
-                ref={(element) => { if (element) element.indeterminate = pickedHours.length > 0 && !allPicked; }}
                 onChange={() => setPicked(allPicked ? [] : freeHours)}
                 className="h-4 w-4 cursor-pointer accent-[#7A1F3D]"
               />
@@ -450,18 +454,19 @@ export default function ManageVenuePage() {
             const isDraft = !!item.block?.isDraft;
             const firstDraft = isDraft && item.startHour === draft?.ranges[0].startHour;
             return (
-              <div key={item.id} className="flex items-center gap-2.5 pl-2">
-                {!draft && (item.kind === 'available' ? (
-                  <input
-                    type="checkbox"
-                    aria-label={`Select ${hourRangeLabel(item.startHour, item.endHour)}`}
-                    checked={pickedHours.includes(item.startHour)}
-                    onChange={() => setPicked(pickedHours.includes(item.startHour) ? pickedHours.filter((hour) => hour !== item.startHour) : [...pickedHours, item.startHour])}
-                    className="h-4 w-4 shrink-0 cursor-pointer accent-[#7A1F3D]"
-                  />
-                ) : <span className="w-4 shrink-0" />)}
-                <SlotRow slot={item} selected={isDraft || pickedHours.includes(item.startHour)} rowRef={firstDraft ? showRow : undefined} disabled={!!draft} onClick={() => { setError(''); setSlotId(item.id); }} />
-              </div>
+              <SlotRow
+                key={item.id}
+                slot={item}
+                selected={isDraft}
+                picked={pickedHours.includes(item.startHour) && item.kind === 'available'}
+                rowRef={firstDraft ? showRow : undefined}
+                disabled={!!draft}
+                onClick={() => {
+                  setError('');
+                  if (item.kind === 'available') setPicked(pickHour(pickedHours, item.startHour));
+                  else setSlotId(item.id);
+                }}
+              />
             );
           })}
         </div>
@@ -477,9 +482,9 @@ export default function ManageVenuePage() {
           </>
         ) : pickedHours.length > 0 ? (
           <>
-            <p className="mt-4 text-[11px] text-[#6B6468]">Only available slots can be ticked. Booked and pending slots are not included.</p>
+            <p className="mt-4 text-[11px] text-[#6B6468]">Selected: {rangesLabel(hoursToRanges(pickedHours))}</p>
             <div className="mt-3 grid grid-cols-[2fr_1fr] gap-3">
-              <button type="button" onClick={() => setDialog({ type: 'block', day, ranges: hoursToRanges(pickedHours), initialReason: REASONS[0], allowPending: false })} className={PRIMARY}>Block Selected ({pickedHours.length})</button>
+              <button type="button" onClick={() => setManaging(true)} className={PRIMARY}>Continue</button>
               <button type="button" onClick={() => setPicked([])} className={OUTLINE}>Clear</button>
             </div>
           </>
@@ -564,6 +569,7 @@ export default function ManageVenuePage() {
           onConfirm={(reason) => {
             setDraft({ day: dialog.day, ranges: dialog.ranges, allowPending: dialog.allowPending, reason });
             setPicked([]);
+            setManaging(false);
             setDialog(null);
             setSlotId(null);
             setError('');
