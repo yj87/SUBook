@@ -13,11 +13,12 @@ const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 const REASONS = ['Maintenance', 'MPP activity', 'Venue temporarily closed'];
 const MAX_DETAILS = 400;
 
+// Green is a booking, yellow a request, red a block. Free slots stay neutral.
 const KINDS = {
-  available: { label: 'Available', dot: '', row: 'border-[#E3DEE0] bg-white', badge: 'bg-[#D4F1DC] text-[#17703A]' },
-  booked: { label: 'Booked', dot: 'bg-[#C0392B]', row: 'border-[#F3CFCF] bg-[#FDF0F0]', badge: 'bg-[#F8D0D3] text-[#A12632]' },
+  available: { label: 'Available', dot: '', row: 'border-[#E3DEE0] bg-white', badge: 'border border-[#D5CED1] bg-white text-[#6B6468]' },
+  booked: { label: 'Booked', dot: 'bg-[#1E9E4A]', row: 'border-[#BFE5CA] bg-[#EFFAF2]', badge: 'bg-[#CDEFD6] text-[#17703A]' },
   pending: { label: 'Pending', dot: 'bg-[#E0A800]', row: 'border-[#F1E2A8] bg-[#FFFBEA]', badge: 'bg-[#FCEFC0] text-[#8A6D00]' },
-  blocked: { label: 'Unavailable', dot: 'bg-[#777777]', row: 'border-[#DDDDDD] bg-[#F0F0F0]', badge: 'bg-[#DFDFDF] text-[#555555]' },
+  blocked: { label: 'Unavailable', dot: 'bg-[#DC2626]', row: 'border-[#F3CFCF] bg-[#FDF0F0]', badge: 'bg-[#F8D0D3] text-[#A12632]' },
 };
 
 const PRIMARY = 'cursor-pointer rounded-lg bg-[#7A1F3D] px-4 py-2.5 text-[13px] font-semibold text-white hover:bg-[#651830] disabled:cursor-not-allowed disabled:opacity-50';
@@ -56,14 +57,14 @@ function Badge({ kind }) {
 const showRow = (element) => element?.scrollIntoView?.({ block: 'nearest' });
 
 function SlotRow({ slot, onClick, disabled, selected, picked, rowRef }) {
-  const className = `flex w-full min-w-0 items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-left ${picked ? 'border-[#6DAB7A] bg-[#CDEFD6]' : KINDS[slot.kind].row} ${selected ? 'border-[#7A1F3D]' : ''}`;
+  const className = `flex w-full min-w-0 items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-left ${picked ? 'border-[#7A1F3D] bg-[#F7E8ED]' : KINDS[slot.kind].row} ${selected ? 'border-[#7A1F3D]' : ''}`;
   const content = (
     <>
       <span className="min-w-0">
         <span className="block text-[13px] font-semibold text-[#1F1A1C]">{hourRangeLabel(slot.startHour, slot.endHour)}</span>
         <span className="block truncate text-[11px] text-[#6B6468]">{describe(slot)}</span>
       </span>
-      {picked ? <span className="shrink-0 px-1 text-[11px] font-semibold text-[#17703A]">Selected</span> : <Badge kind={slot.kind} />}
+      {picked ? <span className="shrink-0 px-1 text-[11px] font-semibold text-[#7A1F3D]">Selected</span> : <Badge kind={slot.kind} />}
     </>
   );
   if (!onClick) return <div className={className}>{content}</div>;
@@ -151,10 +152,10 @@ function Detail({ label, children }) {
 }
 
 function Notice({ tone, title, children }) {
-  const colors = tone === 'red' ? 'border-[#F0B8BC] bg-[#FDF0F0]' : 'border-[#EBD98F] bg-[#FFFBEA]';
+  const colors = tone === 'green' ? 'border-[#BFE5CA] bg-[#EFFAF2]' : 'border-[#EBD98F] bg-[#FFFBEA]';
   return (
     <div className={`rounded-lg border p-4 text-xs leading-relaxed text-[#1F1A1C] ${colors}`}>
-      <p className={`mb-1.5 text-[13px] font-bold ${tone === 'red' ? 'text-[#A12632]' : 'text-[#8A6D00]'}`}><span aria-hidden="true">⚠ </span>{title}</p>
+      <p className={`mb-1.5 text-[13px] font-bold ${tone === 'green' ? 'text-[#17703A]' : 'text-[#8A6D00]'}`}><span aria-hidden="true">⚠ </span>{title}</p>
       {children}
     </div>
   );
@@ -213,7 +214,7 @@ function SlotPanel({ slot, venueName, day, onBlock, onReopen, onReview, onBack }
 
         {slot.kind === 'booked' && (
           <>
-            <Notice tone="red" title={slot.booking.status === 'approved_awaiting_payment' ? 'Slot has an approved booking' : 'Slot has a confirmed booking'}>
+            <Notice tone="green" title={slot.booking.status === 'approved_awaiting_payment' ? 'Slot has an approved booking' : 'Slot has a confirmed booking'}>
               <p>{slot.booking.status === 'approved_awaiting_payment' ? 'This slot has an approved booking that is awaiting payment.' : 'This slot has an existing confirmed booking.'}</p>
               <p>{describe(slot)}</p>
               {severalHours && <p>Booked time: {fullTime}</p>}
