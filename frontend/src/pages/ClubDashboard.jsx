@@ -35,9 +35,6 @@ export default function ClubDashboard() {
       if (!cancelled) setClub(clubData);
 
       // 2. Fetch ALL bookings + count of all events for this club
-      //    No status filter → every status (pending_approval, confirmed,
-      //    rejected, expired, cancelled, refunded, payment_submitted,
-      //    approved_awaiting_payment) is returned and shown.
       const [bookingsRes, eventsRes] = await Promise.all([
         supabase
           .from('bookings')
@@ -190,14 +187,22 @@ export default function ClubDashboard() {
                       </td>
                       <td className="py-4">{getStatusBadge(booking.status)}</td>
                       <td className="py-4 text-right">
-                        {booking.status === 'approved_awaiting_payment' && (
+                        <div className="flex flex-wrap justify-end gap-2">
+                          {booking.status === 'approved_awaiting_payment' && (
+                            <button
+                              onClick={() => navigate(`/booking/${booking.booking_id}/payment`)}
+                              className="bg-[#F2B705] text-[#1F1A1C] text-[13px] font-semibold px-4 py-2 rounded-lg hover:bg-yellow-500 transition-colors cursor-pointer"
+                            >
+                              Proceed to Payment
+                            </button>
+                          )}
                           <button
-                            onClick={() => navigate(`/booking/${booking.booking_id}/payment`)}
-                            className="bg-[#F2B705] text-[#1F1A1C] text-[13px] font-semibold px-4 py-2 rounded-lg hover:bg-yellow-500 transition-colors cursor-pointer"
+                            onClick={() => navigate(`/booking/${booking.booking_id}`)}
+                            className="bg-[#7A1F3D] text-white text-[13px] font-semibold px-4 py-2 rounded-lg hover:bg-[#5c162d] transition-colors cursor-pointer"
                           >
-                            Proceed to Payment
+                            View Details
                           </button>
-                        )}
+                        </div>
                       </td>
                     </tr>
                   ))
