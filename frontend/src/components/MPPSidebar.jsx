@@ -52,13 +52,16 @@ export default function MPPSidebar({ isMobileMenuOpen, setIsMobileMenuOpen, setI
     window.location.replace('/login');
   };
 
-  const isActive = (path) => location.pathname === path;
+  // Venue Management stays highlighted while one venue is being managed.
+  const isActive = (path) =>
+    location.pathname === path ||
+    (path === '/mpp-dashboard/venue-management' && location.pathname.startsWith(`${path}/`));
   const navItems = [
     { label: 'Dashboard', path: '/mpp-dashboard' },
     { label: 'My Approval', path: '/mpp-dashboard/requests', badge: pendingCount },
     { label: 'Calendar', path: '/mpp-dashboard/calendar' },
     { label: 'All Bookings', path: '/mpp-dashboard/bookings' },
-    { label: 'Venue Management' },
+    { label: 'Venue Management', path:'/mpp-dashboard/venue-management'},
     { label: 'Transaction History', path:'/mpp-dashboard/transaction-history' },
     { label: 'Reports & Analytics' },
   ];

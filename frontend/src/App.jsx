@@ -32,6 +32,8 @@ import BookingDetailsPage from './pages/BookingDetailsPage';
 import PublishEventPage from './pages/PublishEventPage';
 import PublishedEventsListPage from './pages/PublishedEventsListPage';
 import EditEventPage from './pages/EditEventPage';
+import VenueManagementPage from './pages/VenueManagement';
+import ManageVenuePage from './pages/ManageVenuePage';
 
 // Role-aware /faq redirect: students → /student-faq, club reps → /club-faq
 function FAQRedirect() {
@@ -125,6 +127,8 @@ function App() {
           <Route path="/mpp-dashboard/calendar" element={<MPPCalendarPage />} />
           <Route path="/mpp-dashboard/bookings" element={<MPPAllBookingsPage />} />
           <Route path="/mpp-dashboard/transaction-history" element={<PaymentHistoryPage />} />
+          <Route path="/mpp-dashboard/venue-management" element={<VenueManagementPage />} />
+          <Route path="/mpp-dashboard/venue-management/:venueId" element={<ManageVenuePage />} />
         </Route>
       </Routes>
     </BrowserRouter>

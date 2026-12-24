@@ -53,6 +53,20 @@ const ACTIVE_BOOKING_STATUSES = [
   'refunded',
 ];
 
+// True when an MPP admin has blocked any part of this time and not reopened it.
+async function isVenueBlocked(venueId, startTime, endTime) {
+  const { data, error } = await supabase
+    .from('venue_blocks')
+    .select('block_id')
+    .eq('venue_id', venueId)
+    .is('reopened_at', null)
+    .lt('start_time', new Date(endTime).toISOString())
+    .gt('end_time', new Date(startTime).toISOString())
+    .limit(1);
+  if (error) throw error;
+  return (data || []).length > 0;
+}
+
 const CALENDAR_BOOKING_STATUSES = ['confirmed','refunded'];
 
 const BOOKING_FIELDS = `
@@ -632,6 +646,14 @@ router.post(
         });
       }
 
+      // ---------- Blocked by MPP ----------
+      if (await isVenueBlocked(venueId, start_time, end_time)) {
+        return res.status(409).json({
+          success: false,
+          error: 'This time has been blocked by MPP. Please choose another time.',
+        });
+      }
+
       // ---------- Overlap / capacity check ----------
       const { data: overlaps, error: overlapError } =
         await supabase
@@ -769,7 +791,7 @@ router.post(
     try {
       const { data: row, error: fetchErr } = await supabase
         .from('bookings')
-        .select('booking_id, status, booking_type, start_time, end_time')
+        .select('booking_id, venue_id, status, booking_type, start_time, end_time')
         .eq('booking_id', bookingId)
         .maybeSingle();
 
@@ -798,6 +820,13 @@ router.post(
         return res.status(400).json({
           success: false,
           error: 'This booking date has already passed and can no longer be approved.',
+        });
+      }
+
+      if (await isVenueBlocked(row.venue_id, row.start_time, row.end_time)) {
+        return res.status(409).json({
+          success: false,
+          error: 'This slot is blocked. Reopen it in Venue Management first, or reject this request.',
         });
       }
     } catch (guardErr) {
