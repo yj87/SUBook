@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createClient } from '@supabase/supabase-js';
+import { getHourlySlots, getOccupancy } from '../services/availability.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
@@ -45,34 +46,11 @@ console.log('Venue Supabase configuration:', {
 // HELPER FUNCTIONS
 // ========================================
 
-// Adjust these to match your actual booking statuses.
-const ACTIVE_BOOKING_STATUSES = [
-  'pending_approval',
-  'confirmed',
-  'approved_awaiting_payment',
-  'refunded',
-];
-
 // Validate month format: YYYY-MM
 const isValidMonth = (value) => {
   return (
     typeof value === 'string' &&
     /^\d{4}-(0[1-9]|1[0-2])$/.test(value)
-  );
-};
-
-// Check whether two time intervals overlap.
-const isOverlapping = (
-  bookingStart,
-  bookingEnd,
-  slotStart,
-  slotEnd
-) => {
-  return (
-    new Date(bookingStart).getTime() <
-    new Date(slotEnd).getTime() &&
-    new Date(bookingEnd).getTime() >
-    new Date(slotStart).getTime()
   );
 };
 
@@ -310,24 +288,22 @@ router.get(
       }
 
       // ====================================
-      // STEP 3: FETCH ACTIVE BOOKINGS
+      // STEP 3: ONE-HOUR SLOTS, 8 AM - 12 AM
+      // Same rules as booking submission.
       // ====================================
 
-      const {
-        data: bookings,
-        error: bookingError,
-      } = await supabase
-        .from('bookings')
-        .select('start_time, end_time, status, expected_attendees')
-        .eq('venue_id', venueId)
-        .lt('start_time', monthEnd.toISOString())
-        .gt('end_time', monthStart.toISOString())
-        .in('status', ACTIVE_BOOKING_STATUSES);
-
-      if (bookingError) {
+      let occupancy;
+      try {
+        occupancy = await getOccupancy(
+          supabase,
+          venueId,
+          monthStart,
+          monthEnd
+        );
+      } catch (occupancyError) {
         console.error(
           'Booking availability query error:',
-          bookingError.message
+          occupancyError.message
         );
 
         return res.status(500).json({
@@ -336,147 +312,15 @@ router.get(
         });
       }
 
-      // Slots an MPP admin has blocked and not reopened
-      const {
-        data: blocks,
-        error: blockError,
-      } = await supabase
-        .from('venue_blocks')
-        .select('start_time, end_time')
-        .eq('venue_id', venueId)
-        .is('reopened_at', null)
-        .lt('start_time', monthEnd.toISOString())
-        .gt('end_time', monthStart.toISOString());
-
-      if (blockError) {
-        console.error(
-          'Blocked slot availability query error:',
-          blockError.message
-        );
-
-        return res.status(500).json({
-          success: false,
-          error: 'Unable to retrieve booking availability',
-        });
-      }
+      const slots = getHourlySlots(
+        venue,
+        occupancy,
+        monthStart,
+        monthEnd
+      );
 
       // ====================================
-      // STEP 4: SHARED VENUE SETTINGS
-      // ====================================
-
-      const isShared = venue.is_shared === true;
-      const capacity = Math.max(1, Number(venue.capacity) || 1);
-
-      // ====================================
-      // STEP 5: GENERATE ONE-HOUR SLOTS
-      // Operating hours: 8 AM - 12 AM
-      // 16 slots per day
-      // ====================================
-
-      const slots = [];
-
-      for (
-        let day = 1;
-        day <= daysInMonth;
-        day++
-      ) {
-        for (
-          let hour = 8;
-          hour < 24;
-          hour++
-        ) {
-          const slotStart = malaysiaDate(
-            year,
-            monthIndex,
-            day,
-            hour
-          );
-
-          const slotEnd = new Date(
-            slotStart.getTime() + 60 * 60 * 1000
-          );
-
-          // =================================
-          // STEP 6: CHECK BOOKING OVERLAP
-          // =================================
-
-          const overlappingBookings = (
-            bookings ?? []
-          ).filter((booking) =>
-            isOverlapping(
-              booking.start_time,
-              booking.end_time,
-              slotStart,
-              slotEnd
-            )
-          );
-
-          const bookingsCount =
-            overlappingBookings.length;
-
-          // =================================
-          // STEP 7: DETERMINE AVAILABILITY
-          // =================================
-
-          let status = 'available';
-          let remaining = capacity;
-
-          if (isShared) {
-            const occupied = overlappingBookings.reduce(
-              (sum, b) =>
-                sum + (Number(b.expected_attendees) || 1),
-              0
-            );
-
-            remaining = Math.max(0, capacity - occupied);
-
-            if (remaining === 0) {
-              status = 'fully booked';
-            } else if (occupied > 0) {
-              status = 'partially booked';
-            }
-          } else {
-            if (bookingsCount > 0) {
-              status = 'fully booked';
-              remaining = 0;
-            } else {
-              remaining = 1;
-            }
-          }
-
-          // A blocked slot can't be booked, whatever its bookings are.
-          const isBlocked = (blocks ?? []).some((block) =>
-            isOverlapping(
-              block.start_time,
-              block.end_time,
-              slotStart,
-              slotEnd
-            )
-          );
-
-          if (isBlocked) {
-            status = 'unavailable';
-            remaining = 0;
-          }
-
-          // =================================
-          // STEP 8: STORE SLOT RESULT
-          // =================================
-
-          slots.push({
-            start: slotStart.toISOString(),
-            end: slotEnd.toISOString(),
-            bookingsCount,
-            status,
-            isShared,
-            capacity,
-            remaining: Math.max(0, remaining),
-          });
-        }
-      }
-
-      // ====================================
-      // STEP 9: RETURN AVAILABILITY
+      // STEP 4: RETURN AVAILABILITY
       // ====================================
 
       return res.status(200).json({

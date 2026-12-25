@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import ws from 'ws';
 import dotenv from 'dotenv';
 import { requireMPPAdmin } from '../middleware/auth.js';
+import { ACTIVE_BOOKING_STATUSES } from '../services/availability.js';
 
 dotenv.config();
 
@@ -22,15 +23,6 @@ const OPENING_HOUR = 8;
 const CLOSING_HOUR = 24;
 const MAX_REASON_LENGTH = 500;
 const HOUR_MS = 3600000;
-
-// Same statuses that hold a slot in bookings.js.
-const ACTIVE_BOOKING_STATUSES = [
-  'pending',
-  'pending_approval',
-  'confirmed',
-  'approved_awaiting_payment',
-  'refunded',
-];
 
 // Requests an MPP admin has not decided on yet.
 const PENDING_STATUSES = ['pending', 'pending_approval'];
