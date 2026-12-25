@@ -6,6 +6,7 @@ import BlockDetailsModal from '../components/BlockDetailsModal';
 import ProfileModal from '../components/ProfileModal';
 import { API_BASE_URL, fetchVenues } from '../config/api';
 import { assignOverlapLanes, dateKey, formatDate, formatTime, getDayIndex, normalizeBlock, normalizeBooking } from '../utils/bookingCalendar';
+import { keepFresh } from '../utils/keepFresh';
 import { getBookingStatusStyle } from '../utils/bookingStatusStyles';
 import { supabase } from '../supabaseClient';
 
@@ -111,8 +112,8 @@ export default function MPPCalendarPage() {
 
   useEffect(() => {
     let cancelled = false;
-    const load = async () => {
-      setLoading(true); setError('');
+    const load = async ({ background }) => {
+      if (!background) { setLoading(true); setError(''); }
       try {
         const { data: { session } } = await supabase.auth.getSession();
         if (!session?.access_token) throw new Error('Your admin session has expired. Please sign in again.');
@@ -120,17 +121,19 @@ export default function MPPCalendarPage() {
         const response = await fetch(endpoint, { headers: { Authorization: `Bearer ${session.access_token}` } });
         const body = await response.json();
         if (!response.ok) throw new Error(body.error || 'Unable to load bookings');
-        if (!cancelled) setBookings((body.bookings || []).map(normalizeBooking));
-      } catch (loadError) { if (!cancelled) { setError(loadError.message); setBookings([]); } }
+        if (!cancelled) { setBookings((body.bookings || []).map(normalizeBooking)); setError(''); }
+      } catch (loadError) { if (!cancelled && !background) { // A failed background update keeps what is already shown.
+        setError(loadError.message); setBookings([]); } }
       finally { if (!cancelled) setLoading(false); }
     };
-    load(); return () => { cancelled = true; };
+    const stop = keepFresh(load);
+    return () => { cancelled = true; stop(); };
   }, [range, venueId, view]);
 
   // Blocks load separately: if they fail, the bookings still show.
   useEffect(() => {
     let cancelled = false;
-    const load = async () => {
+    const load = async ({ background }) => {
       try {
         const { data: { session } } = await supabase.auth.getSession();
         const query = new URLSearchParams({ start: range[0].toISOString(), end: range[1].toISOString() });
@@ -139,9 +142,10 @@ export default function MPPCalendarPage() {
         const body = await response.json();
         if (!response.ok) throw new Error(body.error || 'Unable to load blocked slots.');
         if (!cancelled) { setBlocks((body.blocks || []).map(normalizeBlock)); setBlocksFailed(false); }
-      } catch { if (!cancelled) { setBlocks([]); setBlocksFailed(true); } }
+      } catch { if (!cancelled && !background) { setBlocks([]); setBlocksFailed(true); } }
     };
-    load(); return () => { cancelled = true; };
+    const stop = keepFresh(load);
+    return () => { cancelled = true; stop(); };
   }, [range, venueId]);
 
   // Blocks first, so a busy day in the monthly view never hides them.

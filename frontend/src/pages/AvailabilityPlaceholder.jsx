@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { getCalendarDays } from '../utils/availabilityCalendar';
+import { keepFresh } from '../utils/keepFresh';
 import TopNavbar from '../components/TopNavbar';
 import ProfileModal from '../components/ProfileModal';
 import { supabase } from '../supabaseClient';
@@ -195,7 +196,7 @@ const clearSelectionError = () => {
     setSelectedRange([]);
     setAvailabilitySlots([]);
 
-    fetch(
+    const stop = keepFresh(({ background }) => fetch(
       `${API}/api/venues/${encodeURIComponent(venueId)}/availability?month=${monthValue}`,
       { signal: controller.signal }
     )
@@ -212,17 +213,19 @@ const clearSelectionError = () => {
         }
         setVenue(result.venue);
         setAvailabilitySlots(result.slots);
+        setError('');
         setSelectedDate((current) => (current.startsWith(monthValue) ? current : ''));
         setDailyDates((current) => current.filter((d) => d.startsWith(monthValue)));
       })
       .catch((fetchError) => {
-        if (fetchError.name !== 'AbortError') setError(fetchError.message);
+        // A failed background update keeps what is already shown.
+        if (fetchError.name !== 'AbortError' && !background) setError(fetchError.message);
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
-      });
+      }));
 
-    return () => controller.abort();
+    return () => { stop(); controller.abort(); };
   }, [venueId, monthValue, retryToken]);
 
   const slotStatusByStart = useMemo(() => {
@@ -273,6 +276,21 @@ const clearSelectionError = () => {
       (s) => !s.unavailable && s.status !== 'fully booked'
     );
   };
+
+  // If an update takes away something the user picked, drop the choice and say why.
+  if (!loading && !error && venue) {
+    const lostSlot = selectedRange.some((picked) => {
+      const latest = selectedSlots.find((slot) => slot.id === picked.id);
+      return !latest || latest.unavailable || latest.reserved;
+    });
+    const lostDay = dailyDates.some((date) => !isDateFullyBookable(date));
+    if (lostSlot || lostDay) {
+      setSelectedRange([]);
+      setDailyDates([]);
+      setSelectionError(`The ${lostSlot ? 'time' : 'dates'} you selected ${lostSlot ? 'is' : 'are'} no longer available. Please choose again.`);
+      setSelectionHighlight('');
+    }
+  }
 
   const dailyBlockReason = (date) => {
   if (!date) return '';
