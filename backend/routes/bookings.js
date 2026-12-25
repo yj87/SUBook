@@ -1145,12 +1145,14 @@ async function expireBookingIfDue(bookingId) {
 
     const nowIso = new Date().toISOString();
 
-    const { error: updErr } = await supabase
+    const { data: expired, error: updErr } = await supabase
       .from('bookings')
       .update({ status: 'expired', updated_at: nowIso })
       .eq('booking_id', bookingId)
-      .eq('status', EXPIRABLE_STATUS);  
+      .eq('status', EXPIRABLE_STATUS)
+      .select('booking_id');
     if (updErr) throw updErr;
+    if (!expired?.length) return;  // paid or already expired a moment ago
 
     await supabase.from('notifications').insert({
       profile_id: b.profile_id,
@@ -1202,11 +1204,21 @@ export async function resumeExpirySchedules() {
       .not('payment_deadline', 'is', null);
     if (error) throw error;
 
-    (data || []).forEach(scheduleExpiryForBooking);
-    console.log(`[auto-expire] scheduled ${data?.length || 0} timer(s) on boot`);
+    const added = (data || []).filter((b) => !scheduledTimers.has(b.booking_id));
+    added.forEach(scheduleExpiryForBooking);
+    if (added.length > 0) console.log(`[auto-expire] scheduled ${added.length} timer(s)`);
   } catch (e) {
     console.error('[auto-expire] resume failed:', e);
   }
+}
+
+// Checks at startup and then every minute, so an unpaid booking still releases its slot if a
+// timer failed or another copy of the backend approved it. Returns a function that stops it.
+const EXPIRY_CHECK_MS = 60000;
+export function startExpirySchedules() {
+  resumeExpirySchedules();
+  const timer = setInterval(resumeExpirySchedules, EXPIRY_CHECK_MS);
+  return () => clearInterval(timer);
 }
 
 export default router;
