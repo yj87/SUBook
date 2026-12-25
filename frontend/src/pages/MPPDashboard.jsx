@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useRef } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
 import ProfileModal from '../components/ProfileModal';
@@ -6,6 +6,7 @@ import MPPSidebar from '../components/MPPSidebar';
 import BookingCalendar from '../components/BookingCalendar';
 import { API_BASE_URL } from '../config/api';
 import { addDays, dateKey, getMalaysiaWeek } from '../utils/bookingCalendar';
+import { keepFresh } from '../utils/keepFresh';
 
 // "21 - 27 Dec 2026". The start only repeats the month or year when it differs from the end.
 const formatWeekRange = (start, end) => {
@@ -31,15 +32,21 @@ export default function MPPDashboard() {
 
   const navigate = useNavigate();
   const popoverRef = useRef(null);
-  const weekDays = useMemo(() => getMalaysiaWeek(), []);
+  const [weekDays, setWeekDays] = useState(() => getMalaysiaWeek());
 
   const dateRangeStr = formatWeekRange(weekDays[0], weekDays[6]);
 
   useEffect(() => {
     let cancelled = false;
 
-    const fetchDashboardData = async () => {
-      setLoading(true);
+    const fetchDashboardData = async ({ background }) => {
+      if (!background) setLoading(true);
+      // Move on when a new week starts while the page is open.
+      const thisWeek = getMalaysiaWeek();
+      if (dateKey(thisWeek[0]) !== dateKey(weekDays[0])) {
+        setWeekDays(thisWeek);
+        return;
+      }
       try {
         const now = new Date();
         const startOfMonth = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 1));
@@ -65,11 +72,12 @@ export default function MPPDashboard() {
         if (pendingRes.error) console.error('Stats pending:', pendingRes.error);
         if (confirmedRes.error) console.error('Stats confirmed:', confirmedRes.error);
 
-        setStats({
-          total: totalRes.count ?? 0,
-          pending: pendingRes.count ?? 0,
-          confirmed: confirmedRes.count ?? 0,
-        });
+        // A count that failed to load keeps its last value.
+        setStats((current) => ({
+          total: totalRes.error ? current.total : totalRes.count ?? 0,
+          pending: pendingRes.error ? current.pending : pendingRes.count ?? 0,
+          confirmed: confirmedRes.error ? current.confirmed : confirmedRes.count ?? 0,
+        }));
 
         const startOfWeek = new Date(`${dateKey(weekDays[0])}T00:00:00+08:00`);
         const endOfWeek = addDays(startOfWeek, 7);
@@ -93,21 +101,23 @@ export default function MPPDashboard() {
       } catch (error) {
         if (cancelled) return;
         console.error('Calendar data:', error);
+        // A failed background update keeps what is already shown.
+        if (background) return;
         setCalendarError(error.message || 'Unable to load calendar bookings');
         setBookings([]);
         setLoading(false);
       }
     };
 
-    fetchDashboardData();
-    return () => { cancelled = true; };
+    const stop = keepFresh(fetchDashboardData);
+    return () => { cancelled = true; stop(); };
   }, [refreshKey, weekDays]);
 
   // Slots blocked by MPP load separately: if they fail, the bookings still show.
   useEffect(() => {
     let cancelled = false;
 
-    const fetchBlocks = async () => {
+    const fetchBlocks = async ({ background }) => {
       try {
         const start = new Date(`${dateKey(weekDays[0])}T00:00:00+08:00`);
         const query = new URLSearchParams({ start: start.toISOString(), end: addDays(start, 7).toISOString() });
@@ -123,13 +133,14 @@ export default function MPPDashboard() {
       } catch (error) {
         if (cancelled) return;
         console.error('Blocked slots:', error);
+        if (background) return;
         setBlocks([]);
         setBlocksFailed(true);
       }
     };
 
-    fetchBlocks();
-    return () => { cancelled = true; };
+    const stop = keepFresh(fetchBlocks);
+    return () => { cancelled = true; stop(); };
   }, [refreshKey, weekDays]);
 
   const formatTimeLabel = (timeStr) => {
