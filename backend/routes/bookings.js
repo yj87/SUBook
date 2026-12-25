@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { createClient } from '@supabase/supabase-js';
 import { requireMPPAdmin } from '../middleware/auth.js';
+import { getActiveBlocks, getHourlySlots, getOccupancy } from '../services/availability.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
@@ -43,28 +44,6 @@ function userScopedClient(accessToken) {
       auth: { persistSession: false, autoRefreshToken: false },
     }
   );
-}
-
-const ACTIVE_BOOKING_STATUSES = [
-  'pending',
-  'pending_approval',
-  'confirmed',
-  'approved_awaiting_payment',
-  'refunded',
-];
-
-// True when an MPP admin has blocked any part of this time and not reopened it.
-async function isVenueBlocked(venueId, startTime, endTime) {
-  const { data, error } = await supabase
-    .from('venue_blocks')
-    .select('block_id')
-    .eq('venue_id', venueId)
-    .is('reopened_at', null)
-    .lt('start_time', new Date(endTime).toISOString())
-    .gt('end_time', new Date(startTime).toISOString())
-    .limit(1);
-  if (error) throw error;
-  return (data || []).length > 0;
 }
 
 const CALENDAR_BOOKING_STATUSES = ['confirmed','refunded'];
@@ -628,7 +607,6 @@ router.post(
           });
         }
 
-        durationHours = dates.length * 16;
         quotedRate =
           Number(venue.daily_rate) * dates.length;
         quotedDeposit = Number(venue.daily_deposit);
@@ -646,74 +624,35 @@ router.post(
         });
       }
 
-      // ---------- Blocked by MPP ----------
-      if (await isVenueBlocked(venueId, start_time, end_time)) {
+      // ---------- Availability (same rules as the calendar) ----------
+      const occupancy = await getOccupancy(supabase, venueId, start_time, end_time);
+      const slots = getHourlySlots(venue, occupancy, start_time, end_time);
+
+      if (slots.some((slot) => slot.status === 'unavailable')) {
         return res.status(409).json({
           success: false,
           error: 'This time has been blocked by MPP. Please choose another time.',
         });
       }
 
-      // ---------- Overlap / capacity check ----------
-      const { data: overlaps, error: overlapError } =
-        await supabase
-          .from('bookings')
-          .select(
-            'start_time, end_time, expected_attendees'
-          )
-          .eq('venue_id', venueId)
-          .lt('start_time', new Date(end_time).toISOString())
-          .gt('end_time', new Date(start_time).toISOString())
-          .in('status', ACTIVE_BOOKING_STATUSES);
+      // The slot with the fewest places left decides.
+      const remaining = Math.min(...slots.map((slot) => slot.remaining));
 
-      if (overlapError) throw overlapError;
+      if (isShared && remaining < attendees) {
+        return res.status(409).json({
+          success: false,
+          error:
+            remaining === 0
+              ? `This slot is fully booked (${capacity} of ${capacity} places taken). Please choose another time.`
+              : `Only ${remaining} place${remaining === 1 ? '' : 's'} left in this slot. Please reduce your attendees or choose another time.`,
+        });
+      }
 
-      const active = overlaps || [];
-
-      if (isShared) {
-        for (
-          let hour = 0;
-          hour < durationHours;
-          hour++
-        ) {
-          const slotStart =
-            new Date(start_time).getTime() +
-            hour * 3600000;
-          const slotEnd = slotStart + 3600000;
-
-          const occupied = active
-            .filter(
-              (b) =>
-                new Date(b.start_time).getTime() <
-                  slotEnd &&
-                new Date(b.end_time).getTime() >
-                  slotStart
-            )
-            .reduce(
-              (sum, b) =>
-                sum + (Number(b.expected_attendees) || 1),
-              0
-            );
-
-          if (occupied + attendees > capacity) {
-            const remaining = Math.max(0, capacity - occupied);
-            return res.status(409).json({
-              success: false,
-              error:
-                remaining === 0
-                ? `This slot is fully booked (${capacity} of ${capacity} places taken). Please choose another time.`
-                : `Only ${remaining} place${remaining === 1 ? '' : 's'} left in this slot. Please reduce your attendees or choose another time.`,
-            });
-          }
-        }
-      } else {
-        if (active.length > 0) {
-          return res.status(409).json({
-            success: false,
-            error:
-              'One or more requested slots are already booked',
-          });
-        }
+      if (!isShared && remaining === 0) {
+        return res.status(409).json({
+          success: false,
+          error: 'One or more requested slots are already booked',
+        });
       }
 
       // ---------- Insert ----------
@@ -823,7 +762,8 @@ router.post(
         });
       }
 
-      if (await isVenueBlocked(row.venue_id, row.start_time, row.end_time)) {
+      const blocks = await getActiveBlocks(supabase, row.venue_id, row.start_time, row.end_time);
+      if (blocks.length > 0) {
         return res.status(409).json({
           success: false,
           error: 'This slot is blocked. Reopen it in Venue Management first, or reject this request.',
