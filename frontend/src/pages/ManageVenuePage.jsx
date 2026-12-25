@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import MPPSidebar from '../components/MPPSidebar';
 import ProfileModal from '../components/ProfileModal';
@@ -12,6 +12,7 @@ import {
 const WEEKDAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 const REASONS = ['Maintenance', 'MPP activity', 'Venue temporarily closed'];
 const MAX_DETAILS = 400;
+const REFRESH_MS = 30000;
 
 // Green is a booking, yellow a request, red a block. Free slots stay neutral.
 const KINDS = {
@@ -232,7 +233,8 @@ function SlotPanel({ slot, venueName, day, onBlock, onReopen, onReview, onBack }
 export default function ManageVenuePage() {
   const { venueId } = useParams();
   const navigate = useNavigate();
-  const today = dateKey(new Date());
+  const [now, setNow] = useState(() => new Date());
+  const today = dateKey(now);
 
   const [venueName, setVenueName] = useState('');
   const [day, setDay] = useState(today);
@@ -273,11 +275,40 @@ export default function ManageVenuePage() {
     }
   }, [month, venueId]);
 
-  useEffect(() => {
-    let cancelled = false;
-    loadSchedule().then((next) => { if (!cancelled) setSchedule(next); });
-    return () => { cancelled = true; };
+  // Only the newest request may change the page, so a slow old answer can't undo a new one.
+  const latestRequest = useRef(0);
+  const refreshSchedule = useCallback(({ background = false } = {}) => {
+    latestRequest.current += 1;
+    const request = latestRequest.current;
+    return loadSchedule().then((next) => {
+      if (request !== latestRequest.current) return;
+      // A failed background update keeps what is already shown.
+      if (background && next.state === 'error') return;
+      setSchedule(next);
+    });
   }, [loadSchedule]);
+
+  useEffect(() => {
+    refreshSchedule();
+    return () => { latestRequest.current += 1; };
+  }, [refreshSchedule]);
+
+  // Keep the date, the time and other people's changes up to date while the page is open.
+  useEffect(() => {
+    const update = () => {
+      if (document.hidden) return;
+      setNow(new Date());
+      refreshSchedule({ background: true });
+    };
+    const timer = setInterval(update, REFRESH_MS);
+    window.addEventListener('focus', update);
+    document.addEventListener('visibilitychange', update);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', update);
+      document.removeEventListener('visibilitychange', update);
+    };
+  }, [refreshSchedule]);
 
   const ready = schedule.state === 'ready' && schedule.month === month;
   const blocks = useMemo(() => {
@@ -291,7 +322,7 @@ export default function ManageVenuePage() {
       end_time: new Date(midnight + range.endHour * 3600000).toISOString(),
     }))];
   }, [schedule.blocks, draft]);
-  const slots = ready ? buildDaySlots(day, schedule.bookings, blocks) : [];
+  const slots = ready ? buildDaySlots(day, schedule.bookings, blocks, now) : [];
   const slot = slots.find((item) => item.id === slotId) || null;
   const summary = (item) => `${venueName} · ${dayLabel(item.day)} · ${rangesLabel(item.ranges)}`;
   const freeHours = slots.filter((item) => item.kind === 'available').map((item) => item.startHour);
@@ -308,6 +339,9 @@ export default function ManageVenuePage() {
     setError('');
   };
 
+  // After midnight the selected date is in the past: move on to the new day.
+  if (day < today && !draft && !dialog && !saving) chooseDay(today);
+
   const changeMonth = (amount) => {
     const next = shiftMonth(month, amount);
     chooseDay(next === today.slice(0, 7) ? today : `${next}-01`);
@@ -318,7 +352,7 @@ export default function ManageVenuePage() {
     setDialog(null);
     setSlotId(null);
     setSaved(result);
-    setSchedule(await loadSchedule());
+    await refreshSchedule();
   };
 
   const saveDraft = async () => {
@@ -404,7 +438,7 @@ export default function ManageVenuePage() {
         {schedule.state === 'error' && (
           <div role="alert" className="mt-6 text-sm text-red-700">
             {schedule.message}{' '}
-            <button type="button" className="cursor-pointer font-semibold underline" onClick={async () => { setSchedule({ state: 'loading', month, bookings: [], blocks: [] }); setSchedule(await loadSchedule()); }}>Try again</button>
+            <button type="button" className="cursor-pointer font-semibold underline" onClick={() => { setSchedule({ state: 'loading', month, bookings: [], blocks: [] }); refreshSchedule(); }}>Try again</button>
           </div>
         )}
         {ready && slots.length === 0 && <p className="mt-6 text-sm text-[#6B6468]">No slots left to manage on this date.</p>}
@@ -495,7 +529,7 @@ export default function ManageVenuePage() {
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-[#1F1A1C]">{monthLabel(month)}</h2>
               <div className="flex gap-1">
-                <button type="button" aria-label="Previous month" disabled={!!draft} onClick={() => changeMonth(-1)} className="cursor-pointer rounded-md bg-[#E3DEE0] px-3 py-1 text-lg leading-none disabled:cursor-not-allowed disabled:opacity-40">‹</button>
+                <button type="button" aria-label="Previous month" disabled={!!draft || month <= today.slice(0, 7)} onClick={() => changeMonth(-1)} className="cursor-pointer rounded-md bg-[#E3DEE0] px-3 py-1 text-lg leading-none disabled:cursor-not-allowed disabled:opacity-40">‹</button>
                 <button type="button" aria-label="Next month" disabled={!!draft} onClick={() => changeMonth(1)} className="cursor-pointer rounded-md bg-[#E3DEE0] px-3 py-1 text-lg leading-none disabled:cursor-not-allowed disabled:opacity-40">›</button>
               </div>
             </div>
@@ -508,18 +542,27 @@ export default function ManageVenuePage() {
                 const kinds = ready ? dayKinds(item, schedule.bookings, blocks) : [];
                 const selected = item === day;
                 const outside = item.slice(0, 7) !== month;
+                const past = item < today;
+                const colors = [
+                  selected && 'border-[#7A1F3D] bg-[#F7E8ED] font-bold text-[#1F1A1C]',
+                  !selected && past && 'border-[#E8E5E6] bg-[#ECEAEB] text-[#B3ACAF]',
+                  !selected && !past && `border-[#E3DEE0] ${outside ? 'bg-[#FAF8F9] text-[#6B6468]' : 'bg-white text-[#1F1A1C]'}`,
+                  item === today && 'font-bold underline underline-offset-4',
+                  past || draft ? 'cursor-not-allowed' : 'cursor-pointer hover:border-[#7A1F3D]',
+                ].filter(Boolean).join(' ');
                 return (
                   <button
                     key={item}
                     type="button"
-                    disabled={!!draft}
+                    disabled={past || !!draft}
                     aria-pressed={selected}
+                    aria-current={item === today ? 'date' : undefined}
                     aria-label={[dayLabel(item), ...kinds.map((kind) => KINDS[kind].label)].join(', ')}
                     onClick={() => chooseDay(item)}
-                    className={`flex h-14 flex-col justify-between rounded-lg border p-1.5 text-left text-xs md:h-16 md:p-2 ${selected ? 'border-[#7A1F3D] bg-[#F7E8ED] font-bold' : `border-[#E3DEE0] ${outside ? 'bg-[#FAF8F9]' : 'bg-white'}`} ${outside ? 'text-[#B8B0B3]' : 'text-[#1F1A1C]'} ${draft ? 'cursor-not-allowed' : 'cursor-pointer hover:border-[#7A1F3D]'}`}
+                    className={`flex h-14 flex-col justify-between rounded-lg border p-1.5 text-left text-xs md:h-16 md:p-2 ${colors}`}
                   >
                     {Number(item.slice(8))}
-                    <span className="flex gap-1">{kinds.map((kind) => <span key={kind} className={`h-1.5 w-1.5 rounded-full ${KINDS[kind].dot}`} />)}</span>
+                    <span className={`flex gap-1 ${past ? 'opacity-40' : ''}`}>{kinds.map((kind) => <span key={kind} className={`h-1.5 w-1.5 rounded-full ${KINDS[kind].dot}`} />)}</span>
                   </button>
                 );
               })}
