@@ -1,7 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
-import bookingRoutes, { resumeExpirySchedules } from './routes/bookings.js';
+import bookingRoutes, { startExpirySchedules } from './routes/bookings.js';
 import venueRoutes from './routes/venues.js';
 import ocrRoutes from './routes/ocr.js';
 import paymentRoutes from './routes/payments.js';
@@ -75,7 +75,7 @@ console.log('Chat router stack:', chatRouter.stack?.map((l) => l.route?.path || 
 const PORT = process.env.PORT || 5000;
 if (process.env.NODE_ENV !== 'test' && !process.env.VERCEL) {
   app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
-  resumeExpirySchedules();
+  startExpirySchedules();
 }
 
 export default app;
