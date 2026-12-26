@@ -63,7 +63,7 @@ export default function MPPSidebar({ isMobileMenuOpen, setIsMobileMenuOpen, setI
     { label: 'All Bookings', path: '/mpp-dashboard/bookings' },
     { label: 'Venue Management', path:'/mpp-dashboard/venue-management'},
     { label: 'Transaction History', path:'/mpp-dashboard/transaction-history' },
-    { label: 'Reports & Analytics' },
+    { label: 'Reports & Analytics', path: '/mpp-dashboard/reports' },
   ];
 
   return (
