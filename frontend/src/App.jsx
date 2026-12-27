@@ -25,6 +25,7 @@ import MPPPendingRequests from './pages/MPPPendingRequests';
 import MPPCalendarPage from './pages/MPPCalendarPage';
 import MPPAllBookingsPage from './pages/MPPAllBookingsPage';
 import MPPReportAnalytics from './pages/MPPReportAnalytics';
+import MPPReportView from './pages/MPPReportView';
 import Notifications from './pages/NotificationPage';
 import BookingHistory from './pages/BookingHistory';
 import PaymentDetailsPage from './pages/PaymentDetailsPage';
@@ -131,6 +132,7 @@ function App() {
           <Route path="/mpp-dashboard/venue-management" element={<VenueManagementPage />} />
           <Route path="/mpp-dashboard/venue-management/:venueId" element={<ManageVenuePage />} />
           <Route path="/mpp-dashboard/reports" element={<MPPReportAnalytics />} />
+          <Route path="/mpp-dashboard/reports/view" element={<MPPReportView />} />
         </Route>
       </Routes>
     </BrowserRouter>
