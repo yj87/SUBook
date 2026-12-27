@@ -55,7 +55,8 @@ export default function MPPSidebar({ isMobileMenuOpen, setIsMobileMenuOpen, setI
   // Venue Management stays highlighted while one venue is being managed.
   const isActive = (path) =>
     location.pathname === path ||
-    (path === '/mpp-dashboard/venue-management' && location.pathname.startsWith(`${path}/`));
+    (path === '/mpp-dashboard/venue-management' && location.pathname.startsWith(`${path}/`))||
+    (path === '/mpp-dashboard/reports' && location.pathname.startsWith(`${path}/`));
   const navItems = [
     { label: 'Dashboard', path: '/mpp-dashboard' },
     { label: 'My Approval', path: '/mpp-dashboard/requests', badge: pendingCount },

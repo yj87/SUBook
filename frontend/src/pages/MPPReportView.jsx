@@ -1,0 +1,893 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Chart as ChartJS,
+  CategoryScale,
+  LinearScale,
+  BarElement,
+  ArcElement,
+  PointElement,
+  LineElement,
+  Title,
+  Tooltip,
+  Legend,
+} from 'chart.js';
+import { Bar, Doughnut, Line } from 'react-chartjs-2';
+import { supabase } from '../supabaseClient';
+import MPPSidebar from '../components/MPPSidebar';
+import ProfileModal from '../components/ProfileModal';
+
+// ── Inline datalabels plugin for BAR charts only ──────────────────
+// Draws the value above each bar (or to the right for horizontal bars).
+// No external dependency.
+const barDataLabelsPlugin = {
+  id: 'barDataLabels',
+  afterDatasetsDraw(chart) {
+    const { ctx } = chart;
+    const opts = chart.options.plugins?.barDataLabels;
+    if (!opts || opts.display === false) return;
+
+    ctx.save();
+    ctx.font = opts.font || '600 11px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+
+    chart.data.datasets.forEach((dataset, datasetIndex) => {
+      const meta = chart.getDatasetMeta(datasetIndex);
+      if (meta.hidden || meta.type !== 'bar') return;
+
+      meta.data.forEach((element, index) => {
+        const raw = dataset.data[index];
+        if (raw == null || raw === 0) return;
+
+        const value = opts.formatter ? opts.formatter(raw) : raw;
+        const color =
+          opts.color || dataset.borderColor || dataset.backgroundColor || '#1F1A1C';
+        ctx.fillStyle = color;
+
+        const { x, y } = element.getProps(['x', 'y'], true);
+        if (chart.options.indexAxis === 'y') {
+          // horizontal bar → label to the right of the bar
+          ctx.textAlign = 'left';
+          ctx.fillText(value, x + 6, y);
+        } else {
+          // vertical bar → label above the bar
+          ctx.textAlign = 'center';
+          ctx.fillText(value, x, y - 8);
+        }
+      });
+    });
+
+    ctx.restore();
+  },
+};
+
+ChartJS.register(
+  CategoryScale,
+  LinearScale,
+  BarElement,
+  ArcElement,
+  PointElement,
+  LineElement,
+  Title,
+  Tooltip,
+  Legend,
+  barDataLabelsPlugin
+);
+
+const MONTH_NAMES = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
+const STATUS_LIST = [
+  { key: 'pending_approval',          label: 'Pending approval',    color: '#F59E0B' },
+  { key: 'approved_awaiting_payment', label: 'Awaiting payment',    color: '#3B82F6' },
+  { key: 'payment_submitted',         label: 'Payment submitted',   color: '#06B6D4' },
+  { key: 'confirmed',                 label: 'Confirmed',           color: '#10B981' },
+  { key: 'rejected',                  label: 'Rejected',            color: '#EF4444' },
+  { key: 'expired',                   label: 'Expired',             color: '#6B7280' },
+  { key: 'refunded',                  label: 'Refunded',            color: '#8B5CF6' },
+];
+
+const TABS = [
+  { key: 'status', label: 'Booking Status' },
+  { key: 'venue', label: 'Venue Usage' },
+  { key: 'financial', label: 'Financial' },
+];
+
+// ── financial model ──────────────────────────────────────
+// Total payment      = quoted_rate + quoted_deposit (paid once)
+// Revenue            = quoted_rate for confirmed bookings with VERIFIED payment ONLY
+// Deposit collected  = quoted_deposit for verified + refunded payments
+// Deposit to refund  = quoted_deposit for verified payments (collected − refunded)
+// Refund             = quoted_deposit for refunded payments
+// ───────────────────────────────────────────────────────────────────
+
+const CONFIRMED_BOOKING_STATUSES = ['confirmed', 'refunded'];
+
+export default function MPPReportView() {
+  const navigate = useNavigate();
+
+  const [bookings, setBookings] = useState([]);
+  const [payments, setPayments] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+  const [activeTab, setActiveTab] = useState('status');
+
+  const [selectedMonth, setSelectedMonth] = useState('all');
+  const [selectedYear, setSelectedYear] = useState('all');
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [bRes, pRes] = await Promise.all([
+          supabase.from('bookings').select(`
+            booking_id, status, quoted_rate, quoted_deposit, venue_id, submitted_at, start_time,
+            venues ( venue_name ),
+            profiles!bookings_profile_id_fkey ( role )
+          `),
+          supabase.from('payments').select('payment_id, amount, payment_status, booking_id'),
+        ]);
+        if (bRes.error) throw bRes.error;
+        if (pRes.error) throw pRes.error;
+        if (!cancelled) {
+          setBookings(bRes.data || []);
+          setPayments(pRes.data || []);
+        }
+      } catch (err) {
+        if (!cancelled) setError(err.message);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  const yearOptions = useMemo(() => {
+    const set = new Set();
+    bookings.forEach((b) => {
+      if (b.submitted_at) set.add(b.submitted_at.slice(0, 4));
+    });
+    return [...set].sort().reverse();
+  }, [bookings]);
+
+  const hasMonthYearFilter = selectedMonth !== 'all' || selectedYear !== 'all';
+
+  const scopedBookings = useMemo(() => {
+    let result = bookings;
+    if (selectedYear !== 'all') {
+      result = result.filter((b) => (b.submitted_at || '').startsWith(selectedYear));
+    }
+    if (selectedMonth !== 'all') {
+      const mm = String(selectedMonth).padStart(2, '0');
+      result = result.filter((b) => (b.submitted_at || '').slice(5, 7) === mm);
+    }
+    return result;
+  }, [bookings, selectedMonth, selectedYear]);
+
+  const scopedBookingIds = useMemo(
+    () => new Set(scopedBookings.map((b) => b.booking_id)),
+    [scopedBookings]
+  );
+
+  const scopedPayments = useMemo(
+    () => payments.filter((p) => scopedBookingIds.has(p.booking_id)),
+    [payments, scopedBookingIds]
+  );
+
+  // ── Payment-status lookups (scoped) ──────────────────────────────
+  // verifiedIds: bookings with at least one 'verified' payment
+  // refundedIds: bookings with at least one 'refunded' payment
+  const paymentStatusLookup = useMemo(() => {
+    const verifiedIds = new Set();
+    const refundedIds = new Set();
+    scopedPayments.forEach((p) => {
+      if (p.payment_status === 'verified') verifiedIds.add(p.booking_id);
+      else if (p.payment_status === 'refunded') refundedIds.add(p.booking_id);
+    });
+    return { verifiedIds, refundedIds };
+  }, [scopedPayments]);
+
+  const { verifiedIds, refundedIds } = paymentStatusLookup;
+
+  // A booking is "revenue-eligible" if it's confirmed/refunded AND has a verified payment.
+  const isRevenueEligible = (b) =>
+    CONFIRMED_BOOKING_STATUSES.includes(b.status) && verifiedIds.has(b.booking_id);
+
+  const trendYear = useMemo(() => {
+    if (selectedYear !== 'all') return Number(selectedYear);
+    return new Date().getFullYear();
+  }, [selectedYear]);
+
+  const trendBookings = useMemo(() => {
+    return bookings.filter((b) => (b.submitted_at || '').startsWith(String(trendYear)));
+  }, [bookings, trendYear]);
+
+  const trendPaymentStatusLookup = useMemo(() => {
+    const trendIds = new Set(trendBookings.map((b) => b.booking_id));
+    const verified = new Set();
+    const refunded = new Set();
+    payments.forEach((p) => {
+      if (!trendIds.has(p.booking_id)) return;
+      if (p.payment_status === 'verified') verified.add(p.booking_id);
+      else if (p.payment_status === 'refunded') refunded.add(p.booking_id);
+    });
+    return { verifiedIds: verified, refundedIds: refunded };
+  }, [trendBookings, payments]);
+
+  const fmtMoney = (n) =>
+    `RM ${Number(n || 0).toLocaleString('en-MY', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
+
+  const filterLabel = useMemo(() => {
+    if (selectedMonth === 'all' && selectedYear === 'all') return 'all time';
+    if (selectedMonth === 'all') return `Year ${selectedYear}`;
+    if (selectedYear === 'all') return `Every ${MONTH_NAMES[selectedMonth - 1]}`;
+    return `${MONTH_NAMES[selectedMonth - 1]} ${selectedYear}`;
+  }, [selectedMonth, selectedYear]);
+
+  // ── Booking Status ────────────────────────────────────────────────
+  // Revenue = quoted_rate for CONFIRMED bookings with VERIFIED payment only.
+  const statusBreakdown = useMemo(() => {
+    return STATUS_LIST.map((s) => {
+      const matching = scopedBookings.filter((b) => b.status === s.key);
+      const count = matching.length;
+      const pct = scopedBookings.length === 0 ? 0 : (count / scopedBookings.length) * 100;
+
+      const revenue =
+        s.key === 'confirmed'
+          ? matching
+              .filter((b) => verifiedIds.has(b.booking_id))
+              .reduce((sum, b) => sum + Number(b.quoted_rate || 0), 0)
+          : 0;
+
+      return { ...s, count, pct, revenue };
+    });
+  }, [scopedBookings, verifiedIds]);
+
+  const statusTotals = useMemo(() => {
+    return statusBreakdown.reduce(
+      (acc, s) => ({
+        count: acc.count + s.count,
+        revenue: acc.revenue + s.revenue,
+      }),
+      { count: 0, revenue: 0 }
+    );
+  }, [statusBreakdown]);
+
+  const statusDonutData = useMemo(() => {
+    const nonZero = statusBreakdown.filter((s) => s.count > 0);
+    return {
+      labels: nonZero.map((s) => s.label),
+      datasets: [
+        {
+          data: nonZero.map((s) => s.count),
+          backgroundColor: nonZero.map((s) => s.color),
+          borderColor: '#fff',
+          borderWidth: 2,
+        },
+      ],
+    };
+  }, [statusBreakdown]);
+
+  const monthlyTrend = useMemo(() => {
+    const counts = Array(12).fill(0);
+    trendBookings.forEach((b) => {
+      const d = new Date(b.submitted_at);
+      if (d.getFullYear() === trendYear) {
+        counts[d.getMonth()] += 1;
+      }
+    });
+    return {
+      labels: MONTH_NAMES,
+      datasets: [
+        {
+          label: `Bookings (${trendYear})`,
+          data: counts,
+          backgroundColor: 'rgba(122, 31, 61, 0.75)',
+          borderColor: '#7A1F3D',
+          borderWidth: 1,
+          borderRadius: 4,
+        },
+      ],
+    };
+  }, [trendBookings, trendYear]);
+
+  // ── Venue Usage ───────────────────────────────────────────────────
+  // Revenue            = quoted_rate for confirmed bookings with VERIFIED payment only
+  // Deposit pending    = quoted_deposit for VERIFIED payments only
+  const venueBreakdown = useMemo(() => {
+    const map = new Map();
+    scopedBookings.forEach((b) => {
+      const name = b.venues?.venue_name || 'Unknown';
+      if (!map.has(name)) {
+        map.set(name, { venue_name: name, bookings: 0, confirmed: 0, revenue: 0, depositPending: 0 });
+      }
+      const entry = map.get(name);
+      entry.bookings += 1;
+      if (CONFIRMED_BOOKING_STATUSES.includes(b.status)) entry.confirmed += 1;
+    });
+
+    const totalBookings = scopedBookings.length || 1;
+
+    return [...map.values()]
+      .map((r) => {
+        const ids = new Set(
+          scopedBookings
+            .filter((b) => (b.venues?.venue_name || 'Unknown') === r.venue_name)
+            .map((b) => b.booking_id)
+        );
+
+        const revenue = scopedBookings
+          .filter((b) =>
+            ids.has(b.booking_id) &&
+            isRevenueEligible(b)
+          )
+          .reduce((s, b) => s + Number(b.quoted_rate || 0), 0);
+
+        const depositPending = scopedBookings
+          .filter((b) => ids.has(b.booking_id) && verifiedIds.has(b.booking_id))
+          .reduce((s, b) => s + Number(b.quoted_deposit || 0), 0);
+
+        return {
+          ...r,
+          revenue,
+          depositPending,
+          pct: (r.bookings / totalBookings) * 100,
+        };
+      })
+      .sort((a, b) => b.bookings - a.bookings);
+  }, [scopedBookings, verifiedIds]);
+
+  const venueChartData = useMemo(() => {
+    const top = venueBreakdown.slice(0, 8);
+    return {
+      labels: top.map((v) => v.venue_name),
+      datasets: [
+        {
+          label: 'Bookings',
+          data: top.map((v) => v.bookings),
+          backgroundColor: 'rgba(122, 31, 61, 0.75)',
+          borderColor: '#7A1F3D',
+          borderWidth: 1,
+          borderRadius: 4,
+        },
+      ],
+    };
+  }, [venueBreakdown]);
+
+  const venueChartOptions = useMemo(
+    () => ({
+      indexAxis: 'y',
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        // Numbers on horizontal bars (to the right of each bar)
+        barDataLabels: { display: true, color: '#7A1F3D' },
+      },
+      scales: {
+        x: { beginAtZero: true, ticks: { precision: 0 } },
+        y: { ticks: { autoSkip: false } },
+      },
+    }),
+    []
+  );
+
+  // ── Financial ─────────────────────────────────────────────────────
+  // Booking fees       = quoted_rate for confirmed bookings with VERIFIED payment only
+  // Deposits collected = quoted_deposit for verified + refunded payments
+  // Deposit pending    = quoted_deposit for verified payments only
+  // Refunds            = quoted_deposit for refunded payments only
+  const financialByMonth = useMemo(() => {
+    const months = Array.from({ length: 12 }, (_, i) => ({
+      monthIndex: i,
+      label: `${MONTH_NAMES[i]} ${trendYear}`,
+      fees: 0,
+      depositsCollected: 0,
+      depositPending: 0,
+      refunds: 0,
+    }));
+
+    trendBookings.forEach((b) => {
+      const d = new Date(b.submitted_at);
+      if (d.getFullYear() !== trendYear) return;
+      const m = months[d.getMonth()];
+
+      const isVerified = trendPaymentStatusLookup.verifiedIds.has(b.booking_id);
+      const isRefunded = trendPaymentStatusLookup.refundedIds.has(b.booking_id);
+
+      // Booking fees: confirmed bookings with verified payment only.
+      if (isVerified && CONFIRMED_BOOKING_STATUSES.includes(b.status)) {
+        m.fees += Number(b.quoted_rate || 0);
+      }
+
+      // Deposits collected: verified + refunded (ever collected).
+      if (isVerified || isRefunded) {
+        m.depositsCollected += Number(b.quoted_deposit || 0);
+      }
+
+      // Deposit pending refund: verified only.
+      if (isVerified) {
+        m.depositPending += Number(b.quoted_deposit || 0);
+      }
+
+      // Refunds processed: refunded only.
+      if (isRefunded) {
+        m.refunds += Number(b.quoted_deposit || 0);
+      }
+    });
+
+    return months;
+  }, [trendBookings, trendYear, trendPaymentStatusLookup]);
+
+  const financialTotals = useMemo(() => {
+    return financialByMonth.reduce(
+      (acc, m) => ({
+        fees: acc.fees + m.fees,
+        depositsCollected: acc.depositsCollected + m.depositsCollected,
+        depositPending: acc.depositPending + m.depositPending,
+        refunds: acc.refunds + m.refunds,
+      }),
+      { fees: 0, depositsCollected: 0, depositPending: 0, refunds: 0 }
+    );
+  }, [financialByMonth]);
+
+  const financialLineData = useMemo(() => {
+    return {
+      labels: MONTH_NAMES,
+      datasets: [
+        {
+          label: 'Booking fees',
+          data: financialByMonth.map((m) => m.fees),
+          borderColor: '#7A1F3D',
+          backgroundColor: 'rgba(122, 31, 61, 0.15)',
+          tension: 0.35,
+          fill: true,
+        },
+        {
+          label: 'Deposit pending refund',
+          data: financialByMonth.map((m) => m.depositPending),
+          borderColor: '#F2B705',
+          backgroundColor: 'rgba(242, 183, 5, 0.15)',
+          tension: 0.35,
+          fill: true,
+        },
+        {
+          label: 'Refunds processed',
+          data: financialByMonth.map((m) => m.refunds),
+          borderColor: '#A12632',
+          backgroundColor: 'rgba(161, 38, 50, 0.15)',
+          tension: 0.35,
+          fill: true,
+        },
+      ],
+    };
+  }, [financialByMonth]);
+
+  const lineOptions = useMemo(
+    () => ({
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { position: 'bottom' } },
+      scales: {
+        y: {
+          beginAtZero: true,
+          ticks: { callback: (value) => `RM ${value}` },
+        },
+      },
+    }),
+    []
+  );
+
+  const donutOptions = useMemo(
+    () => ({
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'bottom', labels: { boxWidth: 12, padding: 12 } },
+      },
+      cutout: '55%',
+    }),
+    []
+  );
+
+  const barOptions = useMemo(
+    () => ({
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        // Numbers above vertical bars
+        barDataLabels: { display: true, color: '#7A1F3D' },
+      },
+      scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
+    }),
+    []
+  );
+
+  return (
+    <div className="flex h-screen bg-[#F6F4F5] overflow-hidden relative">
+      <MPPSidebar
+        isMobileMenuOpen={isMobileMenuOpen}
+        setIsMobileMenuOpen={setIsMobileMenuOpen}
+        setIsProfileOpen={setIsProfileOpen}
+      />
+
+      <main className="flex-1 min-w-0 overflow-y-auto">
+        <div className="p-4 md:p-10">
+          {/* Back button */}
+          <button
+            type="button"
+            onClick={() => navigate('/mpp-dashboard/reports')}
+            className="mb-5 inline-flex cursor-pointer items-center gap-1 text-sm font-medium text-[#6B6468] hover:text-[#7A1F3D]"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M19 12H5M12 19l-7-7 7-7" />
+            </svg>
+            Back to Reports &amp; Analytics
+          </button>
+
+          <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-6">
+            <div>
+              <h1 className="text-2xl md:text-[28px] font-bold text-[#1F1A1C]">
+                Detailed Reports
+              </h1>
+              <p className="mt-1 text-sm text-[#6B6468]">
+                Charts and detailed tables — {filterLabel}
+              </p>
+            </div>
+            <button
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-2 h-10 px-5 rounded-lg bg-[#7A1F3D] text-white text-sm font-semibold hover:bg-[#651830] cursor-pointer shadow-sm transition-colors"
+            >
+              Export PDF
+            </button>
+          </div>
+
+          {/* Month + Year pickers */}
+          <div className="rounded-xl border border-[#E3DEE0] bg-white p-4 mb-6">
+            <div className="flex flex-wrap items-end gap-4">
+              <div className="min-w-[160px]">
+                <label className="block text-[10px] font-semibold text-[#6B6468] uppercase tracking-wider mb-1.5">
+                  Month
+                </label>
+                <select
+                  value={selectedMonth}
+                  onChange={(e) => setSelectedMonth(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg border border-[#E3DEE0] bg-white text-[13px] text-[#1F1A1C] outline-none focus:border-[#7A1F3D] cursor-pointer"
+                >
+                  <option value="all">All months</option>
+                  {MONTH_NAMES.map((name, idx) => (
+                    <option key={idx + 1} value={idx + 1}>{name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="min-w-[160px]">
+                <label className="block text-[10px] font-semibold text-[#6B6468] uppercase tracking-wider mb-1.5">
+                  Year
+                </label>
+                <select
+                  value={selectedYear}
+                  onChange={(e) => setSelectedYear(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg border border-[#E3DEE0] bg-white text-[13px] text-[#1F1A1C] outline-none focus:border-[#7A1F3D] cursor-pointer"
+                >
+                  <option value="all">All years</option>
+                  {yearOptions.map((y) => (
+                    <option key={y} value={y}>{y}</option>
+                  ))}
+                </select>
+              </div>
+
+              {hasMonthYearFilter && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedMonth('all');
+                    setSelectedYear('all');
+                  }}
+                  className="h-9 px-4 rounded-lg border border-[#E3DEE0] bg-white text-[12px] font-semibold text-[#7A1F3D] hover:bg-[#FAF3F6] cursor-pointer transition-colors"
+                >
+                  View all
+                </button>
+              )}
+
+              <p className="text-[11px] text-[#6B6468] ml-auto">
+                Showing <strong className="text-[#1F1A1C]">{scopedBookings.length}</strong> of{' '}
+                <strong className="text-[#1F1A1C]">{bookings.length}</strong> bookings
+              </p>
+            </div>
+          </div>
+
+          {loading && (
+            <div className="rounded-xl border border-[#E3DEE0] bg-white p-10 text-center">
+              <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-[#7A1F3D] border-t-transparent" />
+              <p className="mt-3 text-sm text-[#6B6468]">Loading reports…</p>
+            </div>
+          )}
+
+          {!loading && error && (
+            <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-red-700">
+              <p className="text-sm font-semibold">Error loading reports</p>
+              <p className="mt-1 text-xs">{error}</p>
+            </div>
+          )}
+
+          {!loading && !error && (
+            <>
+              {/* Tabs */}
+              <div className="mb-6 flex flex-wrap gap-2">
+                {TABS.map((t) => (
+                  <button
+                    key={t.key}
+                    onClick={() => setActiveTab(t.key)}
+                    className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
+                      activeTab === t.key
+                        ? 'bg-[#7A1F3D] text-white shadow-sm'
+                        : 'bg-white border border-[#E3DEE0] text-[#6B6468] hover:bg-[#FAF3F6]'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* TAB 1 — Booking Status */}
+              {activeTab === 'status' && (
+                <>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+                    <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
+                      <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
+                        <h2 className="text-sm font-bold text-[#1F1A1C]">Booking status distribution</h2>
+                        <p className="text-xs text-[#6B6468] mt-0.5">Share of bookings by status</p>
+                      </header>
+                      <div className="p-5" style={{ height: 340 }}>
+                        {statusDonutData.labels.length === 0 ? (
+                          <div className="flex items-center justify-center h-full text-xs text-[#6B6468]">
+                            No data for the selected period.
+                          </div>
+                        ) : (
+                          <Doughnut data={statusDonutData} options={donutOptions} />
+                        )}
+                      </div>
+                    </section>
+
+                    <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
+                      <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
+                        <h2 className="text-sm font-bold text-[#1F1A1C]">Bookings per month</h2>
+                        <p className="text-xs text-[#6B6468] mt-0.5">{trendYear} — full year trend</p>
+                      </header>
+                      <div className="p-5" style={{ height: 340 }}>
+                        <Bar data={monthlyTrend} options={barOptions} />
+                      </div>
+                    </section>
+                  </div>
+
+                  <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
+                <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
+                    <h2 className="text-sm font-bold text-[#1F1A1C]">Booking status report</h2>
+                    <p className="text-xs text-[#6B6468] mt-0.5">Breakdown of bookings by status</p>
+                </header>
+                <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                    <thead>
+                        <tr className="border-b border-[#E3DEE0] bg-[#FAF9FA]">
+                        <th className="px-6 py-3 text-left text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">Status</th>
+                        <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">Count</th>
+                        <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">% of total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {statusBreakdown.map((s) => (
+                        <tr key={s.key} className="border-b border-[#E3DEE0] last:border-b-0">
+                            <td className="px-6 py-3">
+                            <span className="inline-flex items-center gap-2 text-[#1F1A1C] font-medium">
+                                <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: s.color }} />
+                                {s.label}
+                            </span>
+                            </td>
+                            <td className="px-6 py-3 text-right text-[#1F1A1C] tabular-nums">{s.count}</td>
+                            <td className="px-6 py-3 text-right text-[#1F1A1C] tabular-nums">{s.pct.toFixed(1)}%</td>
+                        </tr>
+                        ))}
+                    </tbody>
+                    <tfoot>
+                        <tr className="border-t-2 border-[#7A1F3D]/30 bg-[#FAF3F6]">
+                        <td className="px-6 py-4 text-sm font-bold text-[#7A1F3D]">Total</td>
+                        <td className="px-6 py-4 text-right text-sm font-bold text-[#7A1F3D] tabular-nums">{statusTotals.count}</td>
+                        <td className="px-6 py-4 text-right text-sm font-bold text-[#7A1F3D] tabular-nums">100.0%</td>
+                        </tr>
+                    </tfoot>
+                    </table>
+                </div>
+                </section>
+                </>
+              )}
+
+              {/* TAB 2 — Venue Usage */}
+              {activeTab === 'venue' && (
+                <>
+                  <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden mb-6">
+                    <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
+                      <h2 className="text-sm font-bold text-[#1F1A1C]">Bookings per venue</h2>
+                      <p className="text-xs text-[#6B6468] mt-0.5">Top venues by booking count</p>
+                    </header>
+                    <div className="p-5" style={{ height: 380 }}>
+                      {venueBreakdown.length === 0 ? (
+                        <div className="flex items-center justify-center h-full text-xs text-[#6B6468]">
+                          No data for the selected period.
+                        </div>
+                      ) : (
+                        <Bar data={venueChartData} options={venueChartOptions} />
+                      )}
+                    </div>
+                  </section>
+
+                  <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
+                    <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
+                      <h2 className="text-sm font-bold text-[#1F1A1C]">Venue usage report</h2>
+                      <p className="text-xs text-[#6B6468] mt-0.5">Detailed usage and revenue by venue</p>
+                    </header>
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[820px] text-sm">
+                        <thead>
+                          <tr className="border-b border-[#E3DEE0] bg-[#FAF9FA]">
+                            <th className="px-6 py-3 text-left text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider min-w-[220px]">
+                              Venue
+                            </th>
+                            <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider whitespace-nowrap">
+                              Bookings
+                            </th>
+                            <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider whitespace-nowrap pr-8">
+                              Confirmed
+                            </th>
+                            <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider pl-8 whitespace-nowrap min-w-[140px]">
+                              Revenue
+                            </th>
+                            <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider whitespace-nowrap">
+                              Deposit pending refund
+                            </th>
+                            <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider whitespace-nowrap">
+                              % of total
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {venueBreakdown.length === 0 ? (
+                            <tr>
+                              <td colSpan={6} className="px-6 py-8 text-center text-xs text-[#6B6468]">
+                                No venue bookings in this selection.
+                              </td>
+                            </tr>
+                          ) : (
+                            venueBreakdown.map((v) => (
+                              <tr key={v.venue_name} className="border-b border-[#E3DEE0] last:border-b-0">
+                                <td className="px-6 py-3 text-[#1F1A1C] font-medium">{v.venue_name}</td>
+                                <td className="px-6 py-3 text-right text-[#1F1A1C] tabular-nums">{v.bookings}</td>
+                                <td className="px-6 py-3 text-right text-[#1F1A1C] tabular-nums pr-8">{v.confirmed}</td>
+                                <td className="px-6 py-3 text-right font-semibold text-[#7A1F3D] whitespace-nowrap tabular-nums pl-8">
+                                  {fmtMoney(v.revenue)}
+                                </td>
+                                <td className="px-6 py-3 text-right font-semibold text-[#8A6D00] whitespace-nowrap tabular-nums">
+                                  {fmtMoney(v.depositPending)}
+                                </td>
+                                <td className="px-6 py-3 text-right text-[#1F1A1C] tabular-nums">{v.pct.toFixed(1)}%</td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+                </>
+              )}
+
+              {/* TAB 3 — Financial */}
+              {activeTab === 'financial' && (
+                <>
+                  <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden mb-6">
+                    <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
+                      <h2 className="text-sm font-bold text-[#1F1A1C]">Financial trends</h2>
+                      <p className="text-xs text-[#6B6468] mt-0.5">Booking fees, deposits pending refund and refunds per month — {trendYear}</p>
+                    </header>
+                    <div className="p-5" style={{ height: 380 }}>
+                      <Line data={financialLineData} options={lineOptions} />
+                    </div>
+                  </section>
+
+                  <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
+                    <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
+                      <h2 className="text-sm font-bold text-[#1F1A1C]">Financial report</h2>
+                      <p className="text-xs text-[#6B6468] mt-0.5">Monthly financial summary</p>
+                    </header>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="border-b border-[#E3DEE0] bg-[#FAF9FA]">
+                            <th className="px-6 py-3 text-left text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider min-w-[130px]">
+                                Month
+                            </th>
+                            <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider min-w-[150px]">
+                                Booking fees
+                            </th>
+                            <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider min-w-[170px]">
+                                Deposits collected
+                            </th>
+                            <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider min-w-[200px]">
+                                Deposit pending refund
+                            </th>
+                            <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider min-w-[130px]">
+                                Refunds
+                            </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                          {financialByMonth.map((m) => {
+                            const isEmpty =
+                              m.fees === 0 &&
+                              m.depositsCollected === 0 &&
+                              m.depositPending === 0 &&
+                              m.refunds === 0;
+                            return (
+                              <tr
+                                key={m.monthIndex}
+                                className={`border-b border-[#E3DEE0] last:border-b-0 ${isEmpty ? 'opacity-50' : ''}`}
+                              >
+                                <td className="px-6 py-3 text-[#1F1A1C] font-medium">{m.label}</td>
+                                <td className="px-6 py-3 text-right font-semibold text-[#7A1F3D] whitespace-nowrap tabular-nums">
+                                  {fmtMoney(m.fees)}
+                                </td>
+                                <td className="px-6 py-3 text-right text-[#1F1A1C] whitespace-nowrap tabular-nums">
+                                  {fmtMoney(m.depositsCollected)}
+                                </td>
+                                <td className="px-6 py-3 text-right font-semibold text-[#8A6D00] whitespace-nowrap tabular-nums">
+                                  {fmtMoney(m.depositPending)}
+                                </td>
+                                <td className="px-6 py-3 text-right text-[#A12632] whitespace-nowrap tabular-nums">
+                                  {fmtMoney(m.refunds)}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                        <tfoot>
+                          <tr className="border-t-2 border-[#7A1F3D]/30 bg-[#FAF3F6]">
+                            <td className="px-6 py-4 text-sm font-bold text-[#7A1F3D]">Total</td>
+                            <td className="px-6 py-4 text-right text-sm font-bold text-[#7A1F3D] whitespace-nowrap tabular-nums">
+                              {fmtMoney(financialTotals.fees)}
+                            </td>
+                            <td className="px-6 py-4 text-right text-sm font-bold text-[#7A1F3D] whitespace-nowrap tabular-nums">
+                              {fmtMoney(financialTotals.depositsCollected)}
+                            </td>
+                            <td className="px-6 py-4 text-right text-sm font-bold text-[#8A6D00] whitespace-nowrap tabular-nums">
+                              {fmtMoney(financialTotals.depositPending)}
+                            </td>
+                            <td className="px-6 py-4 text-right text-sm font-bold text-[#A12632] whitespace-nowrap tabular-nums">
+                              {fmtMoney(financialTotals.refunds)}
+                            </td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  </section>
+                </>
+              )}
+            </>
+          )}
+        </div>
+      </main>
+
+      <ProfileModal
+        isOpen={isProfileOpen}
+        onClose={() => setIsProfileOpen(false)}
+      />
+    </div>
+  );
+}
