@@ -4,15 +4,17 @@ import MPPSidebar from '../components/MPPSidebar';
 import ProfileModal from '../components/ProfileModal';
 import { Link } from 'react-router-dom';
 
-// ── financial model ──────────────────────────────────────
+// ── Canonical financial model ──────────────────────────────────────
 // Total payment      = quoted_rate + quoted_deposit
-// Revenue            = quoted_rate for confirmed bookings with VERIFIED payment ONLY
-// Deposit collected  = quoted_deposit for verified + refunded payments
-// Deposit to refund  = quoted_deposit for verified payments (collected − refunded)
-// Refund             = quoted_deposit for refunded payments
+// Revenue            = quoted_rate for bookings that were paid
+//                      (booking status confirmed OR refunded; payment verified OR refunded)
+//                      — rate is non-refundable, so refunding a deposit must not drop it
+// Deposit pending    = quoted_deposit for CONFIRMED bookings with VERIFIED payment only
+// Refund             = quoted_deposit for REFUNDED payments
+// Deposit collected  = deposit pending + refund
 // ───────────────────────────────────────────────────────────────────
 
-const CONFIRMED_BOOKING_STATUSES = ['confirmed', 'refunded'];
+const REVENUE_BOOKING_STATUSES = ['confirmed', 'refunded'];
 
 export default function MPPReportAnalytics() {
   const [bookings, setBookings] = useState([]);
@@ -67,7 +69,6 @@ export default function MPPReportAnalytics() {
     return result;
   }, [bookings, filterVenue, filterUserType]);
 
-  // Bookings whose submission date falls in the selected period.
   const periodFilteredBookings = useMemo(() => {
     if (filterPeriod === 'all') return baseFilteredBookings;
     const now = new Date();
@@ -79,7 +80,6 @@ export default function MPPReportAnalytics() {
     return baseFilteredBookings.filter((b) => new Date(b.submitted_at) >= cutoff);
   }, [baseFilteredBookings, filterPeriod]);
 
-  // Bookings whose event start_time falls in the selected period (for venue usage).
   const venueUsageBookings = useMemo(() => {
     if (filterPeriod === 'all') return baseFilteredBookings;
     const now = new Date();
@@ -113,12 +113,18 @@ export default function MPPReportAnalytics() {
     const scopedIds = new Set(scopedBookings.map((b) => b.booking_id));
     const verifiedIds = new Set();
     const refundedIds = new Set();
+    const paidIds = new Set();
     payments.forEach((p) => {
       if (!scopedIds.has(p.booking_id)) return;
-      if (p.payment_status === 'verified') verifiedIds.add(p.booking_id);
-      else if (p.payment_status === 'refunded') refundedIds.add(p.booking_id);
+      if (p.payment_status === 'verified') {
+        verifiedIds.add(p.booking_id);
+        paidIds.add(p.booking_id);
+      } else if (p.payment_status === 'refunded') {
+        refundedIds.add(p.booking_id);
+        paidIds.add(p.booking_id);
+      }
     });
-    return { verifiedIds, refundedIds };
+    return { verifiedIds, refundedIds, paidIds };
   };
 
   // ── Monthly breakdown ───────────────────
@@ -146,19 +152,19 @@ export default function MPPReportAnalytics() {
       });
       const total = monthBookings.length;
       const confirmed = monthBookings.filter((b) =>
-        CONFIRMED_BOOKING_STATUSES.includes(b.status)
+        REVENUE_BOOKING_STATUSES.includes(b.status)
       ).length;
 
-      const { verifiedIds } = makePaymentStatusLookup(monthBookings);
+      const { verifiedIds, paidIds } = makePaymentStatusLookup(monthBookings);
 
-      // Revenue: quoted_rate for confirmed bookings with VERIFIED payment only.
+      // Revenue: confirmed OR refunded booking, paid (verified or refunded).
       const revenue = monthBookings
-        .filter((b) => CONFIRMED_BOOKING_STATUSES.includes(b.status) && verifiedIds.has(b.booking_id))
+        .filter((b) => REVENUE_BOOKING_STATUSES.includes(b.status) && paidIds.has(b.booking_id))
         .reduce((sum, b) => sum + Number(b.quoted_rate || 0), 0);
 
-      // Deposit to be refunded: verified payments only.
+      // Deposit pending refund: CONFIRMED booking with VERIFIED payment only.
       const depositHeld = monthBookings
-        .filter((b) => verifiedIds.has(b.booking_id))
+        .filter((b) => b.status === 'confirmed' && verifiedIds.has(b.booking_id))
         .reduce((sum, b) => sum + Number(b.quoted_deposit || 0), 0);
 
       return { ...m, total, confirmed, revenue, depositHeld };
@@ -183,15 +189,15 @@ export default function MPPReportAnalytics() {
     const scopedBookings = periodFilteredBookings;
     const total = scopedBookings.length;
     const confirmed = scopedBookings.filter((b) =>
-      CONFIRMED_BOOKING_STATUSES.includes(b.status)
+      REVENUE_BOOKING_STATUSES.includes(b.status)
     ).length;
     const cancelled = scopedBookings.filter((b) =>
       ['expired', 'rejected', 'cancelled'].includes(b.status)
     ).length;
 
-    const { verifiedIds } = makePaymentStatusLookup(scopedBookings);
+    const { paidIds } = makePaymentStatusLookup(scopedBookings);
     const revenue = scopedBookings
-      .filter((b) => CONFIRMED_BOOKING_STATUSES.includes(b.status) && verifiedIds.has(b.booking_id))
+      .filter((b) => REVENUE_BOOKING_STATUSES.includes(b.status) && paidIds.has(b.booking_id))
       .reduce((sum, b) => sum + Number(b.quoted_rate || 0), 0);
 
     return { total, confirmed, cancelled, revenue };
@@ -219,24 +225,24 @@ export default function MPPReportAnalytics() {
 
   const financial = useMemo(() => {
     const scopedBookings = periodFilteredBookings;
-    const { verifiedIds, refundedIds } = makePaymentStatusLookup(scopedBookings);
+    const { verifiedIds, refundedIds, paidIds } = makePaymentStatusLookup(scopedBookings);
 
-    // Booking fees (revenue): confirmed bookings with verified payment only.
+    // Revenue: confirmed OR refunded booking, paid (verified or refunded).
     const bookingFees = scopedBookings
-      .filter((b) => CONFIRMED_BOOKING_STATUSES.includes(b.status) && verifiedIds.has(b.booking_id))
+      .filter((b) => REVENUE_BOOKING_STATUSES.includes(b.status) && paidIds.has(b.booking_id))
       .reduce((s, b) => s + Number(b.quoted_rate || 0), 0);
 
-    // Deposit to be refunded: verified payments only.
+    // Deposit pending refund: CONFIRMED booking + VERIFIED payment only.
     const depositsNotRefunded = scopedBookings
-      .filter((b) => verifiedIds.has(b.booking_id))
+      .filter((b) => b.status === 'confirmed' && verifiedIds.has(b.booking_id))
       .reduce((s, b) => s + Number(b.quoted_deposit || 0), 0);
 
-    // Refunds: refunded payments only.
+    // Refunds: refunded payments.
     const refunds = scopedBookings
       .filter((b) => refundedIds.has(b.booking_id))
       .reduce((s, b) => s + Number(b.quoted_deposit || 0), 0);
 
-    // Deposits collected: verified + refunded.
+    // Deposits collected: pending refund + refunds.
     const depositsCollected = depositsNotRefunded + refunds;
 
     const mostBooked = venueUsage[0]?.venue_name || '—';
@@ -433,7 +439,6 @@ export default function MPPReportAnalytics() {
                   </header>
 
                   <dl className="p-5 space-y-4 text-sm">
-                    {/* Revenue section */}
                     <div className="space-y-3">
                       <p className="text-[10px] font-semibold text-[#6B6468] uppercase tracking-wider">
                         Revenue
@@ -449,7 +454,6 @@ export default function MPPReportAnalytics() {
                       </p>
                     </div>
 
-                    {/* Deposits section */}
                     <div className="space-y-3 border-t border-[#E3DEE0] pt-4">
                       <p className="text-[10px] font-semibold text-[#6B6468] uppercase tracking-wider">
                         Deposits
@@ -477,7 +481,6 @@ export default function MPPReportAnalytics() {
                       </div>
                     </div>
 
-                    {/* Most booked venue — separate card */}
                     <div className="border-t border-[#E3DEE0] pt-4">
                       <div className="rounded-lg bg-[#FAF3F6] border border-[#E3DEE0] p-3">
                         <p className="text-[10px] font-semibold text-[#6B6468] uppercase tracking-wider mb-1.5">
@@ -507,7 +510,6 @@ export default function MPPReportAnalytics() {
                     </p>
                   </div>
 
-                  {/* toggle buttons */}
                   <div className="inline-flex items-center rounded-lg border border-[#E3DEE0] bg-white p-1 w-[200px]">
                     <button
                       type="button"

@@ -18,8 +18,6 @@ import MPPSidebar from '../components/MPPSidebar';
 import ProfileModal from '../components/ProfileModal';
 
 // ── Inline datalabels plugin for BAR charts only ──────────────────
-// Draws the value above each bar (or to the right for horizontal bars).
-// No external dependency.
 const barDataLabelsPlugin = {
   id: 'barDataLabels',
   afterDatasetsDraw(chart) {
@@ -46,11 +44,9 @@ const barDataLabelsPlugin = {
 
         const { x, y } = element.getProps(['x', 'y'], true);
         if (chart.options.indexAxis === 'y') {
-          // horizontal bar → label to the right of the bar
           ctx.textAlign = 'left';
           ctx.fillText(value, x + 6, y);
         } else {
-          // vertical bar → label above the bar
           ctx.textAlign = 'center';
           ctx.fillText(value, x, y - 8);
         }
@@ -95,15 +91,17 @@ const TABS = [
   { key: 'financial', label: 'Financial' },
 ];
 
-// ── financial model ──────────────────────────────────────
+// ── Canonical financial model ──────────────────────────────────────
 // Total payment      = quoted_rate + quoted_deposit (paid once)
-// Revenue            = quoted_rate for confirmed bookings with VERIFIED payment ONLY
-// Deposit collected  = quoted_deposit for verified + refunded payments
-// Deposit to refund  = quoted_deposit for verified payments (collected − refunded)
-// Refund             = quoted_deposit for refunded payments
+// Revenue            = quoted_rate for bookings that were paid
+//                      (booking status confirmed OR refunded; payment verified OR refunded)
+//                      — rate is non-refundable, so refunding a deposit must not drop it
+// Deposit pending    = quoted_deposit for CONFIRMED bookings with VERIFIED payment only
+// Refund             = quoted_deposit for REFUNDED payments
+// Deposit collected  = deposit pending + refund
 // ───────────────────────────────────────────────────────────────────
 
-const CONFIRMED_BOOKING_STATUSES = ['confirmed', 'refunded'];
+const REVENUE_BOOKING_STATUSES = ['confirmed', 'refunded'];
 
 export default function MPPReportView() {
   const navigate = useNavigate();
@@ -180,23 +178,27 @@ export default function MPPReportView() {
   );
 
   // ── Payment-status lookups (scoped) ──────────────────────────────
-  // verifiedIds: bookings with at least one 'verified' payment
-  // refundedIds: bookings with at least one 'refunded' payment
   const paymentStatusLookup = useMemo(() => {
     const verifiedIds = new Set();
     const refundedIds = new Set();
+    const paidIds = new Set();
     scopedPayments.forEach((p) => {
-      if (p.payment_status === 'verified') verifiedIds.add(p.booking_id);
-      else if (p.payment_status === 'refunded') refundedIds.add(p.booking_id);
+      if (p.payment_status === 'verified') {
+        verifiedIds.add(p.booking_id);
+        paidIds.add(p.booking_id);
+      } else if (p.payment_status === 'refunded') {
+        refundedIds.add(p.booking_id);
+        paidIds.add(p.booking_id);
+      }
     });
-    return { verifiedIds, refundedIds };
+    return { verifiedIds, refundedIds, paidIds };
   }, [scopedPayments]);
 
-  const { verifiedIds, refundedIds } = paymentStatusLookup;
+  const { verifiedIds, paidIds } = paymentStatusLookup;
 
-  // A booking is "revenue-eligible" if it's confirmed/refunded AND has a verified payment.
+  // Revenue-eligible: booking confirmed OR refunded, payment paid (verified or refunded).
   const isRevenueEligible = (b) =>
-    CONFIRMED_BOOKING_STATUSES.includes(b.status) && verifiedIds.has(b.booking_id);
+    REVENUE_BOOKING_STATUSES.includes(b.status) && paidIds.has(b.booking_id);
 
   const trendYear = useMemo(() => {
     if (selectedYear !== 'all') return Number(selectedYear);
@@ -233,7 +235,6 @@ export default function MPPReportView() {
   }, [selectedMonth, selectedYear]);
 
   // ── Booking Status ────────────────────────────────────────────────
-  // Revenue = quoted_rate for CONFIRMED bookings with VERIFIED payment only.
   const statusBreakdown = useMemo(() => {
     return STATUS_LIST.map((s) => {
       const matching = scopedBookings.filter((b) => b.status === s.key);
@@ -241,15 +242,15 @@ export default function MPPReportView() {
       const pct = scopedBookings.length === 0 ? 0 : (count / scopedBookings.length) * 100;
 
       const revenue =
-        s.key === 'confirmed'
+        s.key === 'confirmed' || s.key === 'refunded'
           ? matching
-              .filter((b) => verifiedIds.has(b.booking_id))
+              .filter((b) => paidIds.has(b.booking_id))
               .reduce((sum, b) => sum + Number(b.quoted_rate || 0), 0)
           : 0;
 
       return { ...s, count, pct, revenue };
     });
-  }, [scopedBookings, verifiedIds]);
+  }, [scopedBookings, paidIds]);
 
   const statusTotals = useMemo(() => {
     return statusBreakdown.reduce(
@@ -300,8 +301,6 @@ export default function MPPReportView() {
   }, [trendBookings, trendYear]);
 
   // ── Venue Usage ───────────────────────────────────────────────────
-  // Revenue            = quoted_rate for confirmed bookings with VERIFIED payment only
-  // Deposit pending    = quoted_deposit for VERIFIED payments only
   const venueBreakdown = useMemo(() => {
     const map = new Map();
     scopedBookings.forEach((b) => {
@@ -311,7 +310,7 @@ export default function MPPReportView() {
       }
       const entry = map.get(name);
       entry.bookings += 1;
-      if (CONFIRMED_BOOKING_STATUSES.includes(b.status)) entry.confirmed += 1;
+      if (REVENUE_BOOKING_STATUSES.includes(b.status)) entry.confirmed += 1;
     });
 
     const totalBookings = scopedBookings.length || 1;
@@ -325,14 +324,17 @@ export default function MPPReportView() {
         );
 
         const revenue = scopedBookings
-          .filter((b) =>
-            ids.has(b.booking_id) &&
-            isRevenueEligible(b)
-          )
+          .filter((b) => ids.has(b.booking_id) && isRevenueEligible(b))
           .reduce((s, b) => s + Number(b.quoted_rate || 0), 0);
 
+        // Deposit pending refund: CONFIRMED booking + VERIFIED payment only.
         const depositPending = scopedBookings
-          .filter((b) => ids.has(b.booking_id) && verifiedIds.has(b.booking_id))
+          .filter(
+            (b) =>
+              ids.has(b.booking_id) &&
+              b.status === 'confirmed' &&
+              verifiedIds.has(b.booking_id)
+          )
           .reduce((s, b) => s + Number(b.quoted_deposit || 0), 0);
 
         return {
@@ -343,7 +345,7 @@ export default function MPPReportView() {
         };
       })
       .sort((a, b) => b.bookings - a.bookings);
-  }, [scopedBookings, verifiedIds]);
+  }, [scopedBookings, verifiedIds, paidIds]);
 
   const venueChartData = useMemo(() => {
     const top = venueBreakdown.slice(0, 8);
@@ -369,7 +371,6 @@ export default function MPPReportView() {
       maintainAspectRatio: false,
       plugins: {
         legend: { display: false },
-        // Numbers on horizontal bars (to the right of each bar)
         barDataLabels: { display: true, color: '#7A1F3D' },
       },
       scales: {
@@ -381,10 +382,6 @@ export default function MPPReportView() {
   );
 
   // ── Financial ─────────────────────────────────────────────────────
-  // Booking fees       = quoted_rate for confirmed bookings with VERIFIED payment only
-  // Deposits collected = quoted_deposit for verified + refunded payments
-  // Deposit pending    = quoted_deposit for verified payments only
-  // Refunds            = quoted_deposit for refunded payments only
   const financialByMonth = useMemo(() => {
     const months = Array.from({ length: 12 }, (_, i) => ({
       monthIndex: i,
@@ -403,24 +400,24 @@ export default function MPPReportView() {
       const isVerified = trendPaymentStatusLookup.verifiedIds.has(b.booking_id);
       const isRefunded = trendPaymentStatusLookup.refundedIds.has(b.booking_id);
 
-      // Booking fees: confirmed bookings with verified payment only.
-      if (isVerified && CONFIRMED_BOOKING_STATUSES.includes(b.status)) {
+      // Revenue: booking confirmed OR refunded, payment paid (verified OR refunded).
+      if (REVENUE_BOOKING_STATUSES.includes(b.status) && (isVerified || isRefunded)) {
         m.fees += Number(b.quoted_rate || 0);
       }
 
-      // Deposits collected: verified + refunded (ever collected).
-      if (isVerified || isRefunded) {
-        m.depositsCollected += Number(b.quoted_deposit || 0);
-      }
-
-      // Deposit pending refund: verified only.
-      if (isVerified) {
+      // Deposit pending refund: CONFIRMED booking with VERIFIED payment only.
+      if (b.status === 'confirmed' && isVerified) {
         m.depositPending += Number(b.quoted_deposit || 0);
       }
 
-      // Refunds processed: refunded only.
+      // Refund: refunded payments.
       if (isRefunded) {
         m.refunds += Number(b.quoted_deposit || 0);
+      }
+
+      // Deposits collected: pending + refunds.
+      if ((b.status === 'confirmed' && isVerified) || isRefunded) {
+        m.depositsCollected += Number(b.quoted_deposit || 0);
       }
     });
 
@@ -504,7 +501,6 @@ export default function MPPReportView() {
       maintainAspectRatio: false,
       plugins: {
         legend: { display: false },
-        // Numbers above vertical bars
         barDataLabels: { display: true, color: '#7A1F3D' },
       },
       scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
@@ -671,43 +667,43 @@ export default function MPPReportView() {
                   </div>
 
                   <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
-                <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
-                    <h2 className="text-sm font-bold text-[#1F1A1C]">Booking status report</h2>
-                    <p className="text-xs text-[#6B6468] mt-0.5">Breakdown of bookings by status</p>
-                </header>
-                <div className="overflow-x-auto">
-                    <table className="w-full text-sm">
-                    <thead>
-                        <tr className="border-b border-[#E3DEE0] bg-[#FAF9FA]">
-                        <th className="px-6 py-3 text-left text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">Status</th>
-                        <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">Count</th>
-                        <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">% of total</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {statusBreakdown.map((s) => (
-                        <tr key={s.key} className="border-b border-[#E3DEE0] last:border-b-0">
-                            <td className="px-6 py-3">
-                            <span className="inline-flex items-center gap-2 text-[#1F1A1C] font-medium">
-                                <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: s.color }} />
-                                {s.label}
-                            </span>
-                            </td>
-                            <td className="px-6 py-3 text-right text-[#1F1A1C] tabular-nums">{s.count}</td>
-                            <td className="px-6 py-3 text-right text-[#1F1A1C] tabular-nums">{s.pct.toFixed(1)}%</td>
-                        </tr>
-                        ))}
-                    </tbody>
-                    <tfoot>
-                        <tr className="border-t-2 border-[#7A1F3D]/30 bg-[#FAF3F6]">
-                        <td className="px-6 py-4 text-sm font-bold text-[#7A1F3D]">Total</td>
-                        <td className="px-6 py-4 text-right text-sm font-bold text-[#7A1F3D] tabular-nums">{statusTotals.count}</td>
-                        <td className="px-6 py-4 text-right text-sm font-bold text-[#7A1F3D] tabular-nums">100.0%</td>
-                        </tr>
-                    </tfoot>
-                    </table>
-                </div>
-                </section>
+                    <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
+                      <h2 className="text-sm font-bold text-[#1F1A1C]">Booking status report</h2>
+                      <p className="text-xs text-[#6B6468] mt-0.5">Breakdown of bookings by status</p>
+                    </header>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="border-b border-[#E3DEE0] bg-[#FAF9FA]">
+                            <th className="px-6 py-3 text-left text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">Status</th>
+                            <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">Count</th>
+                            <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">% of total</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {statusBreakdown.map((s) => (
+                            <tr key={s.key} className="border-b border-[#E3DEE0] last:border-b-0">
+                              <td className="px-6 py-3">
+                                <span className="inline-flex items-center gap-2 text-[#1F1A1C] font-medium">
+                                  <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: s.color }} />
+                                  {s.label}
+                                </span>
+                              </td>
+                              <td className="px-6 py-3 text-right text-[#1F1A1C] tabular-nums">{s.count}</td>
+                              <td className="px-6 py-3 text-right text-[#1F1A1C] tabular-nums">{s.pct.toFixed(1)}%</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot>
+                          <tr className="border-t-2 border-[#7A1F3D]/30 bg-[#FAF3F6]">
+                            <td className="px-6 py-4 text-sm font-bold text-[#7A1F3D]">Total</td>
+                            <td className="px-6 py-4 text-right text-sm font-bold text-[#7A1F3D] tabular-nums">{statusTotals.count}</td>
+                            <td className="px-6 py-4 text-right text-sm font-bold text-[#7A1F3D] tabular-nums">100.0%</td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  </section>
                 </>
               )}
 
@@ -812,21 +808,21 @@ export default function MPPReportView() {
                         <thead>
                           <tr className="border-b border-[#E3DEE0] bg-[#FAF9FA]">
                             <th className="px-6 py-3 text-left text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider min-w-[130px]">
-                                Month
+                              Month
                             </th>
                             <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider min-w-[150px]">
-                                Booking fees
+                              Booking fees
                             </th>
                             <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider min-w-[170px]">
-                                Deposits collected
+                              Deposits collected
                             </th>
                             <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider min-w-[200px]">
-                                Deposit pending refund
+                              Deposit pending refund
                             </th>
                             <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider min-w-[130px]">
-                                Refunds
+                              Refunds
                             </th>
-                            </tr>
+                          </tr>
                         </thead>
                         <tbody>
                           {financialByMonth.map((m) => {
