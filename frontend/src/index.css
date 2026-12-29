@@ -29,13 +29,6 @@ body {
   animation: chatIn 0.2s ease-out;
 }
 
-.pdf-only {
-  display: none !important;
-}
-.report-export-root.exporting .pdf-only {
-  display: block !important;
-}
-
 .report-export-root.exporting {
   width: 1024px !important;
   max-width: none !important;
@@ -70,7 +63,7 @@ body {
   background: #ffffff;
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.16);
   border: 1px solid #E3DEE0;
-  padding: 3.81%;
+  padding: 0;
   box-sizing: border-box;
   display: flex;
   align-items: center;
@@ -81,6 +74,6 @@ body {
 .pdf-preview-sheet img {
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: fill;
   display: block;
 }

@@ -8,6 +8,74 @@ import { Link } from 'react-router-dom';
 
 const REVENUE_BOOKING_STATUSES = ['confirmed', 'refunded'];
 
+function addHeaderToCanvas(sourceCanvas, title, subtitle) {
+  const scale = 2;
+  const marginX = 24 * scale;
+  const paddingX = 16 * scale;
+  const paddingTop = 14 * scale;
+  const paddingBottom = 14 * scale;
+  const titleFontSize = 18 * scale;
+  const subtitleFontSize = 12 * scale;
+  const titleLineHeight = 24 * scale;
+  const subtitleLineHeight = 16 * scale;
+  const borderGap = 8 * scale;
+  const borderThickness = 1 * scale;
+
+  const headerHeight =
+    paddingTop + titleLineHeight + subtitleLineHeight + paddingBottom + borderGap;
+
+  const out = document.createElement('canvas');
+  out.width = sourceCanvas.width + marginX * 2;
+  out.height = sourceCanvas.height + headerHeight + marginX;
+
+  const ctx = out.getContext('2d');
+  if (!ctx) return sourceCanvas;
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, out.width, out.height);
+
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#1F1A1C';
+  ctx.font = `700 ${titleFontSize}px system-ui, -apple-system, sans-serif`;
+  ctx.fillText(title, marginX + paddingX, paddingTop);
+
+  ctx.fillStyle = '#6B6468';
+  ctx.font = `400 ${subtitleFontSize}px system-ui, -apple-system, sans-serif`;
+  ctx.fillText(subtitle, marginX + paddingX, paddingTop + titleLineHeight);
+
+  ctx.strokeStyle = '#E3DEE0';
+  ctx.lineWidth = borderThickness;
+  ctx.beginPath();
+  ctx.moveTo(marginX + paddingX, headerHeight - borderGap);
+  ctx.lineTo(out.width - marginX - paddingX, headerHeight - borderGap);
+  ctx.stroke();
+
+  ctx.drawImage(sourceCanvas, marginX, headerHeight);
+
+  return out;
+}
+
+function sliceCanvasToA4Pages(canvas, pageWmm = 210, pageHmm = 297) {
+  const ratio = pageWmm / pageHmm;
+  const pageHeightPx = Math.round(canvas.width / ratio);
+  const pages = [];
+
+  let y = 0;
+  while (y < canvas.height) {
+    const sliceH = Math.min(pageHeightPx, canvas.height - y);
+    const pageCanvas = document.createElement('canvas');
+    pageCanvas.width = canvas.width;
+    pageCanvas.height = pageHeightPx;
+    const ctx = pageCanvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
+    ctx.drawImage(canvas, 0, y, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
+    pages.push(pageCanvas);
+    y += sliceH;
+  }
+  return pages;
+}
+
 export default function MPPReportAnalytics() {
   const reportRef = useRef(null);
 
@@ -18,7 +86,8 @@ export default function MPPReportAnalytics() {
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  const [previewCanvas, setPreviewCanvas] = useState(null);
+  const [previewPages, setPreviewPages] = useState([]);
+  const [previewIndex, setPreviewIndex] = useState(0);
 
   const [filterPeriod, setFilterPeriod] = useState('all');
   const [filterVenue, setFilterVenue] = useState('all');
@@ -240,12 +309,9 @@ export default function MPPReportAnalytics() {
     if (!el) return;
 
     try {
-      el.classList.add('exporting');
-      await new Promise((r) => setTimeout(r, 300));
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
-      const rect = el.getBoundingClientRect();
-
-      const canvas = await html2canvas(el, {
+      const raw = await html2canvas(el, {
         scale: 2,
         useCORS: true,
         backgroundColor: '#ffffff',
@@ -253,39 +319,38 @@ export default function MPPReportAnalytics() {
         scrollX: 0,
         width: el.scrollWidth,
         height: el.scrollHeight,
-        windowWidth: Math.max(1024, el.scrollWidth),
-        windowHeight: Math.max(rect.height, el.scrollHeight),
       });
 
-      setPreviewCanvas(canvas);
+      const headerTitle = 'Reports & Analytics';
+      const headerSubtitle =
+        `Period: ${filterPeriod} · Venue: ${filterVenue} · User type: ${filterUserType}` +
+        ` · Exported: ${new Date().toLocaleDateString('en-MY')}`;
+
+      const withHeader = addHeaderToCanvas(raw, headerTitle, headerSubtitle);
+      const pages = sliceCanvasToA4Pages(withHeader, 210, 297);
+      setPreviewPages(pages);
+      setPreviewIndex(0);
     } catch (err) {
       console.error('PDF export failed:', err);
       alert('Failed to export PDF: ' + (err?.message || err));
-    } finally {
-      el.classList.remove('exporting');
     }
   };
 
   const downloadFromPreview = () => {
-    if (!previewCanvas) return;
+    if (!previewPages.length) return;
 
-    const imgData = previewCanvas.toDataURL('image/jpeg', 0.95);
     const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
     const pageW = pdf.internal.pageSize.getWidth();
     const pageH = pdf.internal.pageSize.getHeight();
-    const margin = 8;
-    const availW = pageW - margin * 2;
-    const availH = pageH - margin * 2;
 
-    const scale = Math.min(availW / previewCanvas.width, availH / previewCanvas.height);
-    const imgW = previewCanvas.width * scale;
-    const imgH = previewCanvas.height * scale;
-    const x = (pageW - imgW) / 2;
-    const y = (pageH - imgH) / 2;
+    previewPages.forEach((canvas, i) => {
+      if (i > 0) pdf.addPage();
+      const imgData = canvas.toDataURL('image/jpeg', 0.95);
+      pdf.addImage(imgData, 'JPEG', 0, 0, pageW, pageH);
+    });
 
-    pdf.addImage(imgData, 'JPEG', x, y, imgW, imgH);
     pdf.save(`reports-analytics-${new Date().toISOString().slice(0, 10)}.pdf`);
-    setPreviewCanvas(null);
+    setPreviewPages([]);
   };
 
   return (
@@ -324,14 +389,6 @@ export default function MPPReportAnalytics() {
           </div>
 
           <div ref={reportRef} className="report-export-root">
-            <div className="pdf-only mb-4 border-b border-[#E3DEE0] pb-3">
-              <h2 className="text-lg font-bold text-[#1F1A1C]">Reports &amp; Analytics</h2>
-              <p className="text-xs text-[#6B6468]">
-                Period: {filterPeriod} · Venue: {filterVenue} · User type: {filterUserType}
-                {' '}· Exported: {new Date().toLocaleDateString('en-MY')}
-              </p>
-            </div>
-
             <div className="rounded-xl border border-[#E3DEE0] bg-white p-4 mb-6">
               <div className="flex flex-wrap items-end gap-4">
                 <div className="flex-1 min-w-[140px]">
@@ -657,16 +714,18 @@ export default function MPPReportAnalytics() {
         </div>
       </main>
 
-      {previewCanvas && (
+      {previewPages.length > 0 && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
           <div className="w-full max-w-4xl h-[86vh] rounded-2xl bg-white shadow-2xl overflow-hidden flex flex-col">
             <div className="flex items-center justify-between border-b border-[#E3DEE0] px-5 py-3 shrink-0">
               <div>
                 <h2 className="text-base font-bold text-[#1F1A1C]">Print Preview</h2>
-                <p className="text-xs text-[#6B6468]">A4 Portrait · 1 page</p>
+                <p className="text-xs text-[#6B6468]">
+                  A4 Portrait · {previewPages.length} {previewPages.length === 1 ? 'page' : 'pages'}
+                </p>
               </div>
               <button
-                onClick={() => setPreviewCanvas(null)}
+                onClick={() => setPreviewPages([])}
                 className="rounded-full p-1 text-[#6B6468] hover:bg-gray-100 hover:text-[#A12632] cursor-pointer"
                 aria-label="Close"
               >
@@ -679,18 +738,38 @@ export default function MPPReportAnalytics() {
             <div className="flex-1 min-h-0 flex overflow-hidden">
               <div className="pdf-preview-stage">
                 <div className="pdf-preview-sheet">
-                  <img src={previewCanvas.toDataURL('image/jpeg', 0.95)} alt="PDF preview" />
+                  <img
+                    src={previewPages[previewIndex].toDataURL('image/jpeg', 0.95)}
+                    alt={`PDF preview page ${previewIndex + 1}`}
+                  />
                 </div>
               </div>
 
               <aside className="w-[280px] shrink-0 border-l border-[#E3DEE0] bg-white p-5 flex flex-col overflow-y-auto">
                 <div>
                   <p className="text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">
-                    Document
+                    Page
                   </p>
-                  <div className="mt-3 rounded-lg border border-[#E3DEE0] bg-[#FAF9FA] px-3 py-2.5">
-                    <p className="text-xs font-semibold text-[#1F1A1C]">Reports &amp; Analytics</p>
-                    <p className="mt-0.5 text-[11px] text-[#6B6468]">A4 Portrait · 1 page</p>
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewIndex((i) => Math.max(0, i - 1))}
+                      disabled={previewIndex === 0}
+                      className="h-8 w-8 rounded-md border border-[#E3DEE0] bg-white text-sm font-semibold text-[#1F1A1C] hover:bg-[#FAF3F6] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center"
+                    >
+                      ‹
+                    </button>
+                    <span className="text-sm font-semibold text-[#1F1A1C]">
+                      {previewIndex + 1} / {previewPages.length}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewIndex((i) => Math.min(previewPages.length - 1, i + 1))}
+                      disabled={previewIndex >= previewPages.length - 1}
+                      className="h-8 w-8 rounded-md border border-[#E3DEE0] bg-white text-sm font-semibold text-[#1F1A1C] hover:bg-[#FAF3F6] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center"
+                    >
+                      ›
+                    </button>
                   </div>
                 </div>
 
@@ -722,7 +801,7 @@ export default function MPPReportAnalytics() {
                     Save as PDF
                   </button>
                   <button
-                    onClick={() => setPreviewCanvas(null)}
+                    onClick={() => setPreviewPages([])}
                     className="w-full rounded-lg border border-[#E3DEE0] bg-white px-4 py-2.5 text-sm font-semibold text-[#1F1A1C] hover:bg-gray-50 cursor-pointer"
                   >
                     Cancel

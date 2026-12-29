@@ -94,6 +94,74 @@ const TABS = [
 
 const REVENUE_BOOKING_STATUSES = ['confirmed', 'refunded'];
 
+function addHeaderToCanvas(sourceCanvas, title, subtitle) {
+  const scale = 2;
+  const marginX = 24 * scale;
+  const paddingX = 16 * scale;
+  const paddingTop = 14 * scale;
+  const paddingBottom = 14 * scale;
+  const titleFontSize = 18 * scale;
+  const subtitleFontSize = 12 * scale;
+  const titleLineHeight = 24 * scale;
+  const subtitleLineHeight = 16 * scale;
+  const borderGap = 8 * scale;
+  const borderThickness = 1 * scale;
+
+  const headerHeight =
+    paddingTop + titleLineHeight + subtitleLineHeight + paddingBottom + borderGap;
+
+  const out = document.createElement('canvas');
+  out.width = sourceCanvas.width + marginX * 2;
+  out.height = sourceCanvas.height + headerHeight + marginX;
+
+  const ctx = out.getContext('2d');
+  if (!ctx) return sourceCanvas;
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, out.width, out.height);
+
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#1F1A1C';
+  ctx.font = `700 ${titleFontSize}px system-ui, -apple-system, sans-serif`;
+  ctx.fillText(title, marginX + paddingX, paddingTop);
+
+  ctx.fillStyle = '#6B6468';
+  ctx.font = `400 ${subtitleFontSize}px system-ui, -apple-system, sans-serif`;
+  ctx.fillText(subtitle, marginX + paddingX, paddingTop + titleLineHeight);
+
+  ctx.strokeStyle = '#E3DEE0';
+  ctx.lineWidth = borderThickness;
+  ctx.beginPath();
+  ctx.moveTo(marginX + paddingX, headerHeight - borderGap);
+  ctx.lineTo(out.width - marginX - paddingX, headerHeight - borderGap);
+  ctx.stroke();
+
+  ctx.drawImage(sourceCanvas, marginX, headerHeight);
+
+  return out;
+}
+
+function sliceCanvasToA4Pages(canvas, pageWmm = 210, pageHmm = 297) {
+  const ratio = pageWmm / pageHmm;
+  const pageHeightPx = Math.round(canvas.width / ratio);
+  const pages = [];
+
+  let y = 0;
+  while (y < canvas.height) {
+    const sliceH = Math.min(pageHeightPx, canvas.height - y);
+    const pageCanvas = document.createElement('canvas');
+    pageCanvas.width = canvas.width;
+    pageCanvas.height = pageHeightPx;
+    const ctx = pageCanvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
+    ctx.drawImage(canvas, 0, y, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
+    pages.push(pageCanvas);
+    y += sliceH;
+  }
+  return pages;
+}
+
 export default function MPPReportView() {
   const navigate = useNavigate();
   const reportRef = useRef(null);
@@ -106,9 +174,10 @@ export default function MPPReportView() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   const [previewPages, setPreviewPages] = useState([]);
+  const [pageLabels, setPageLabels] = useState([]);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewIndex, setPreviewIndex] = useState(0);
-  const [selectedPages, setSelectedPages] = useState([0, 1, 2]);
+  const [selectedPages, setSelectedPages] = useState([]);
 
   const [activeTab, setActiveTab] = useState('status');
   const [selectedMonth, setSelectedMonth] = useState('all');
@@ -241,20 +310,18 @@ export default function MPPReportView() {
     ChartJS.defaults.animation = false;
 
     setPreviewLoading(true);
+    const originalTab = activeTab;
 
     try {
-      el.classList.add('exporting');
-      await new Promise((r) => setTimeout(r, 300));
-
       const canvases = [];
+      const labels = [];
 
       for (const tab of TABS) {
         setActiveTab(tab.key);
-        await new Promise((r) => setTimeout(r, 350));
+        await new Promise((r) => setTimeout(r, 400));
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
-        const rect = el.getBoundingClientRect();
-
-        const canvas = await html2canvas(el, {
+        const raw = await html2canvas(el, {
           scale: 2,
           useCORS: true,
           backgroundColor: '#ffffff',
@@ -262,21 +329,30 @@ export default function MPPReportView() {
           scrollX: 0,
           width: el.scrollWidth,
           height: el.scrollHeight,
-          windowWidth: Math.max(1024, el.scrollWidth),
-          windowHeight: Math.max(rect.height, el.scrollHeight),
         });
-        canvases.push(canvas);
+
+        const headerTitle = 'Detailed Reports';
+        const headerSubtitle =
+          `Period: ${filterLabel} · Exported: ${new Date().toLocaleDateString('en-MY')}`;
+
+        const withHeader = addHeaderToCanvas(raw, headerTitle, headerSubtitle);
+        const pages = sliceCanvasToA4Pages(withHeader, 210, 297);
+        pages.forEach((p, pi) => {
+          canvases.push(p);
+          labels.push(`${tab.label} · p${pi + 1}`);
+        });
       }
 
       setPreviewPages(canvases);
+      setPageLabels(labels);
       setSelectedPages(canvases.map((_, i) => i));
       setPreviewIndex(0);
     } catch (err) {
       console.error('PDF export failed:', err);
       alert('Failed to export PDF: ' + (err?.message || err));
     } finally {
-      el.classList.remove('exporting');
       ChartJS.defaults.animation = prevAnim;
+      setActiveTab(originalTab);
       setPreviewLoading(false);
     }
   };
@@ -309,29 +385,19 @@ export default function MPPReportView() {
   }, [visiblePages.length, previewIndex]);
 
   const downloadFromPreview = () => {
-    if (!visiblePages.length) return;
+    if (!previewPages.length) return;
 
     const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
     const pageW = pdf.internal.pageSize.getWidth();
     const pageH = pdf.internal.pageSize.getHeight();
-    const margin = 8;
-    const availW = pageW - margin * 2;
-    const availH = pageH - margin * 2;
 
-    visiblePages.forEach((canvas, i) => {
+    previewPages.forEach((canvas, i) => {
       if (i > 0) pdf.addPage();
-
       const imgData = canvas.toDataURL('image/jpeg', 0.95);
-      const scale = Math.min(availW / canvas.width, availH / canvas.height);
-      const imgW = canvas.width * scale;
-      const imgH = canvas.height * scale;
-      const x = (pageW - imgW) / 2;
-      const y = (pageH - imgH) / 2;
-
-      pdf.addImage(imgData, 'JPEG', x, y, imgW, imgH);
+      pdf.addImage(imgData, 'JPEG', 0, 0, pageW, pageH);
     });
 
-    pdf.save(`detailed-report-${filterLabel.replace(/\s+/g, '-')}.pdf`);
+    pdf.save(`reports-analytics-${new Date().toISOString().slice(0, 10)}.pdf`);
     setPreviewPages([]);
   };
 
@@ -467,6 +533,7 @@ export default function MPPReportView() {
       indexAxis: 'y',
       responsive: true,
       maintainAspectRatio: false,
+      animation: false,
       plugins: {
         legend: { display: false },
         barDataLabels: { display: true, color: '#7A1F3D' },
@@ -565,6 +632,7 @@ export default function MPPReportView() {
     () => ({
       responsive: true,
       maintainAspectRatio: false,
+      animation: false,
       plugins: { legend: { position: 'bottom' } },
       scales: {
         y: {
@@ -580,6 +648,7 @@ export default function MPPReportView() {
     () => ({
       responsive: true,
       maintainAspectRatio: false,
+      animation: false,
       plugins: {
         legend: { position: 'bottom', labels: { boxWidth: 12, padding: 12 } },
       },
@@ -592,6 +661,7 @@ export default function MPPReportView() {
     () => ({
       responsive: true,
       maintainAspectRatio: false,
+      animation: false,
       plugins: {
         legend: { display: false },
         barDataLabels: { display: true, color: '#7A1F3D' },
@@ -649,13 +719,6 @@ export default function MPPReportView() {
           </div>
 
           <div ref={reportRef} className="report-export-root">
-            <div className="pdf-only mb-4 border-b border-[#E3DEE0] pb-3">
-              <h2 className="text-lg font-bold text-[#1F1A1C]">Detailed Reports</h2>
-              <p className="text-xs text-[#6B6468]">
-                Period: {filterLabel} · Exported: {new Date().toLocaleDateString('en-MY')}
-              </p>
-            </div>
-
             <div className="rounded-xl border border-[#E3DEE0] bg-white p-4 mb-6">
               <div className="flex flex-wrap items-end gap-4">
                 <div className="min-w-[160px]">
@@ -1085,7 +1148,7 @@ export default function MPPReportView() {
                               Page {idx + 1}
                             </p>
                             <p className="text-[11px] text-[#6B6468] truncate">
-                              {TABS[idx]?.label}
+                              {pageLabels[idx] || ''}
                             </p>
                           </div>
                         </label>
