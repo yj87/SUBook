@@ -12,7 +12,7 @@ function addHeaderToCanvas(sourceCanvas, title, subtitle) {
   const scale = 2;
   const marginX = 24 * scale;
   const paddingX = 16 * scale;
-  const paddingTop = 14 * scale;
+  const paddingTop = 48 * scale;
   const paddingBottom = 14 * scale;
   const titleFontSize = 18 * scale;
   const subtitleFontSize = 12 * scale;
