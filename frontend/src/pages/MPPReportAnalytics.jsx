@@ -55,21 +55,34 @@ function addHeaderToCanvas(sourceCanvas, title, subtitle) {
   return out;
 }
 
-function sliceCanvasToA4Pages(canvas, pageWmm = 210, pageHmm = 297) {
+function sliceCanvasToA4Pages(canvas, pageWmm = 210, pageHmm = 297, maxWidthPx = 1200) {
   const ratio = pageWmm / pageHmm;
   const pageHeightPx = Math.round(canvas.width / ratio);
   const pages = [];
+  const scaleDown = Math.min(1, maxWidthPx / canvas.width);
+  const outW = Math.round(canvas.width * scaleDown);
+  const outH = Math.round(pageHeightPx * scaleDown);
 
   let y = 0;
   while (y < canvas.height) {
     const sliceH = Math.min(pageHeightPx, canvas.height - y);
     const pageCanvas = document.createElement('canvas');
-    pageCanvas.width = canvas.width;
-    pageCanvas.height = pageHeightPx;
+    pageCanvas.width = outW;
+    pageCanvas.height = outH;
     const ctx = pageCanvas.getContext('2d');
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
-    ctx.drawImage(canvas, 0, y, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
+    ctx.fillRect(0, 0, outW, outH);
+    ctx.drawImage(
+      canvas,
+      0,
+      y,
+      canvas.width,
+      sliceH,
+      0,
+      0,
+      outW,
+      Math.round(sliceH * scaleDown)
+    );
     pages.push(pageCanvas);
     y += sliceH;
   }
@@ -78,6 +91,8 @@ function sliceCanvasToA4Pages(canvas, pageWmm = 210, pageHmm = 297) {
 
 export default function MPPReportAnalytics() {
   const reportRef = useRef(null);
+  const previewStageRef = useRef(null);
+  const previewRafRef = useRef(null);
 
   const [bookings, setBookings] = useState([]);
   const [payments, setPayments] = useState([]);
@@ -88,6 +103,7 @@ export default function MPPReportAnalytics() {
 
   const [previewPages, setPreviewPages] = useState([]);
   const [previewIndex, setPreviewIndex] = useState(0);
+  const [previewZoom, setPreviewZoom] = useState(1);
 
   const [filterPeriod, setFilterPeriod] = useState('all');
   const [filterVenue, setFilterVenue] = useState('all');
@@ -124,6 +140,29 @@ export default function MPPReportAnalytics() {
     })();
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    if (previewPages.length === 0) setPreviewZoom(1);
+  }, [previewPages.length]);
+
+  useEffect(() => {
+    const el = previewStageRef.current;
+    if (!el) return undefined;
+
+    const onWheel = (e) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.1 : -0.1;
+      if (previewRafRef.current) return;
+      previewRafRef.current = requestAnimationFrame(() => {
+        previewRafRef.current = null;
+        setPreviewZoom((z) => Math.min(4, Math.max(0.5, +(z + delta).toFixed(2))));
+      });
+    };
+
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [previewPages.length]);
 
   const baseFilteredBookings = useMemo(() => {
     let result = bookings;
@@ -303,6 +342,14 @@ export default function MPPReportAnalytics() {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     })}`;
+
+  const currentPreviewSrc = useMemo(
+    () =>
+      previewPages[previewIndex]
+        ? previewPages[previewIndex].toDataURL('image/jpeg', 0.95)
+        : '',
+    [previewPages, previewIndex]
+  );
 
   const handleExportPDF = async () => {
     const el = reportRef.current;
@@ -721,7 +768,7 @@ export default function MPPReportAnalytics() {
               <div>
                 <h2 className="text-base font-bold text-[#1F1A1C]">Print Preview</h2>
                 <p className="text-xs text-[#6B6468]">
-                  A4 Portrait · {previewPages.length} {previewPages.length === 1 ? 'page' : 'pages'}
+                  A4 Portrait · {previewPages.length} {previewPages.length === 1 ? 'page' : 'pages'} · {Math.round(previewZoom * 100)}%
                 </p>
               </div>
               <button
@@ -736,10 +783,13 @@ export default function MPPReportAnalytics() {
             </div>
 
             <div className="flex-1 min-h-0 flex overflow-hidden">
-              <div className="pdf-preview-stage">
-                <div className="pdf-preview-sheet">
+              <div ref={previewStageRef} className="pdf-preview-stage">
+                <div
+                  className="pdf-preview-sheet"
+                  style={{ height: `${previewZoom * 100}%`, width: 'auto' }}
+                >
                   <img
-                    src={previewPages[previewIndex].toDataURL('image/jpeg', 0.95)}
+                    src={currentPreviewSrc}
                     alt={`PDF preview page ${previewIndex + 1}`}
                   />
                 </div>

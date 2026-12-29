@@ -141,21 +141,34 @@ function addHeaderToCanvas(sourceCanvas, title, subtitle) {
   return out;
 }
 
-function sliceCanvasToA4Pages(canvas, pageWmm = 210, pageHmm = 297) {
+function sliceCanvasToA4Pages(canvas, pageWmm = 210, pageHmm = 297, maxWidthPx = 1200) {
   const ratio = pageWmm / pageHmm;
   const pageHeightPx = Math.round(canvas.width / ratio);
   const pages = [];
+  const scaleDown = Math.min(1, maxWidthPx / canvas.width);
+  const outW = Math.round(canvas.width * scaleDown);
+  const outH = Math.round(pageHeightPx * scaleDown);
 
   let y = 0;
   while (y < canvas.height) {
     const sliceH = Math.min(pageHeightPx, canvas.height - y);
     const pageCanvas = document.createElement('canvas');
-    pageCanvas.width = canvas.width;
-    pageCanvas.height = pageHeightPx;
+    pageCanvas.width = outW;
+    pageCanvas.height = outH;
     const ctx = pageCanvas.getContext('2d');
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
-    ctx.drawImage(canvas, 0, y, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
+    ctx.fillRect(0, 0, outW, outH);
+    ctx.drawImage(
+      canvas,
+      0,
+      y,
+      canvas.width,
+      sliceH,
+      0,
+      0,
+      outW,
+      Math.round(sliceH * scaleDown)
+    );
     pages.push(pageCanvas);
     y += sliceH;
   }
@@ -165,6 +178,8 @@ function sliceCanvasToA4Pages(canvas, pageWmm = 210, pageHmm = 297) {
 export default function MPPReportView() {
   const navigate = useNavigate();
   const reportRef = useRef(null);
+  const previewStageRef = useRef(null);
+  const previewRafRef = useRef(null);
 
   const [bookings, setBookings] = useState([]);
   const [payments, setPayments] = useState([]);
@@ -178,6 +193,7 @@ export default function MPPReportView() {
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewIndex, setPreviewIndex] = useState(0);
   const [selectedPages, setSelectedPages] = useState([]);
+  const [previewZoom, setPreviewZoom] = useState(1);
 
   const [activeTab, setActiveTab] = useState('status');
   const [selectedMonth, setSelectedMonth] = useState('all');
@@ -209,6 +225,29 @@ export default function MPPReportView() {
     })();
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    if (previewPages.length === 0) setPreviewZoom(1);
+  }, [previewPages.length]);
+
+  useEffect(() => {
+    const el = previewStageRef.current;
+    if (!el) return undefined;
+
+    const onWheel = (e) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.1 : -0.1;
+      if (previewRafRef.current) return;
+      previewRafRef.current = requestAnimationFrame(() => {
+        previewRafRef.current = null;
+        setPreviewZoom((z) => Math.min(4, Math.max(0.5, +(z + delta).toFixed(2))));
+      });
+    };
+
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [previewPages.length]);
 
   const yearOptions = useMemo(() => {
     const set = new Set();
@@ -303,6 +342,14 @@ export default function MPPReportView() {
   );
 
   const safePreviewIndex = Math.min(previewIndex, Math.max(0, visiblePages.length - 1));
+
+  const currentPreviewSrc = useMemo(
+    () =>
+      visiblePages[safePreviewIndex]
+        ? visiblePages[safePreviewIndex].toDataURL('image/jpeg', 0.95)
+        : '',
+    [visiblePages, safePreviewIndex]
+  );
 
   const captureAllPages = async () => {
     const el = reportRef.current;
@@ -683,16 +730,6 @@ export default function MPPReportView() {
 
       <main className="flex-1 min-w-0 overflow-y-auto">
         <div className="p-4 md:p-10">
-          <button
-            type="button"
-            onClick={() => navigate('/mpp-dashboard/reports')}
-            className="mb-5 inline-flex cursor-pointer items-center gap-1 text-sm font-medium text-[#6B6468] hover:text-[#7A1F3D]"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M19 12H5M12 19l-7-7 7-7" />
-            </svg>
-            Back to Reports &amp; Analytics
-          </button>
 
           <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-6">
             <div>
@@ -1057,7 +1094,7 @@ export default function MPPReportView() {
               <div>
                 <h2 className="text-base font-bold text-[#1F1A1C]">Print Preview</h2>
                 <p className="text-xs text-[#6B6468]">
-                  A4 Portrait · {visiblePages.length} {visiblePages.length === 1 ? 'page' : 'pages'}
+                  A4 Portrait · {visiblePages.length} {visiblePages.length === 1 ? 'page' : 'pages'} · {Math.round(previewZoom * 100)}%
                 </p>
               </div>
               <button
@@ -1072,11 +1109,14 @@ export default function MPPReportView() {
             </div>
 
             <div className="flex-1 min-h-0 flex overflow-hidden">
-              <div className="pdf-preview-stage">
+              <div ref={previewStageRef} className="pdf-preview-stage">
                 {visiblePages.length > 0 ? (
-                  <div className="pdf-preview-sheet">
+                  <div
+                    className="pdf-preview-sheet"
+                    style={{ height: `${previewZoom * 100}%`, width: 'auto' }}
+                  >
                     <img
-                      src={visiblePages[safePreviewIndex].toDataURL('image/jpeg', 0.95)}
+                      src={currentPreviewSrc}
                       alt={`PDF preview page ${safePreviewIndex + 1}`}
                     />
                   </div>
