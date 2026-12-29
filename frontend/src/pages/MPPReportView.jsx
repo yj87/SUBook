@@ -302,6 +302,8 @@ export default function MPPReportView() {
     [selectedPages, previewPages]
   );
 
+  const safePreviewIndex = Math.min(previewIndex, Math.max(0, visiblePages.length - 1));
+
   const captureAllPages = async () => {
     const el = reportRef.current;
     if (!el) return;
@@ -1074,8 +1076,8 @@ export default function MPPReportView() {
                 {visiblePages.length > 0 ? (
                   <div className="pdf-preview-sheet">
                     <img
-                      src={visiblePages[previewIndex].toDataURL('image/jpeg', 0.95)}
-                      alt={`PDF preview page ${previewIndex + 1}`}
+                      src={visiblePages[safePreviewIndex].toDataURL('image/jpeg', 0.95)}
+                      alt={`PDF preview page ${safePreviewIndex + 1}`}
                     />
                   </div>
                 ) : (
@@ -1093,21 +1095,21 @@ export default function MPPReportView() {
                   <div className="mt-2 flex items-center justify-between gap-2">
                     <button
                       type="button"
-                      onClick={() => setPreviewIndex((i) => Math.max(0, i - 1))}
-                      disabled={previewIndex === 0 || visiblePages.length === 0}
+                      onClick={() => setPreviewIndex(Math.max(0, safePreviewIndex - 1))}
+                      disabled={safePreviewIndex === 0 || visiblePages.length === 0}
                       className="h-8 w-8 rounded-md border border-[#E3DEE0] bg-white text-sm font-semibold text-[#1F1A1C] hover:bg-[#FAF3F6] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center"
                     >
                       ‹
                     </button>
                     <span className="text-sm font-semibold text-[#1F1A1C]">
-                      {visiblePages.length === 0 ? '0 / 0' : `${previewIndex + 1} / ${visiblePages.length}`}
+                      {visiblePages.length === 0 ? '0 / 0' : `${safePreviewIndex + 1} / ${visiblePages.length}`}
                     </span>
                     <button
                       type="button"
                       onClick={() =>
-                        setPreviewIndex((i) => Math.min(visiblePages.length - 1, i + 1))
+                        setPreviewIndex(Math.min(visiblePages.length - 1, safePreviewIndex + 1))
                       }
-                      disabled={previewIndex >= visiblePages.length - 1}
+                      disabled={safePreviewIndex >= visiblePages.length - 1}
                       className="h-8 w-8 rounded-md border border-[#E3DEE0] bg-white text-sm font-semibold text-[#1F1A1C] hover:bg-[#FAF3F6] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center"
                     >
                       ›
