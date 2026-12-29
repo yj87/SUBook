@@ -228,11 +228,14 @@ export default function MPPReportView() {
     return `${MONTH_NAMES[selectedMonth - 1]} ${selectedYear}`;
   }, [selectedMonth, selectedYear]);
 
+<<<<<<< HEAD
   const visiblePages = useMemo(
     () => selectedPages.map((idx) => previewPages[idx]).filter(Boolean),
     [selectedPages, previewPages]
   );
 
+=======
+>>>>>>> d324039 (SCRUM-273 SCRUM-319 SCRUM-321 SCRUM-322: fix pdf export preview modal)
   const captureAllPages = async () => {
     const el = reportRef.current;
     if (!el) return;
@@ -244,6 +247,7 @@ export default function MPPReportView() {
 
     try {
       el.classList.add('exporting');
+<<<<<<< HEAD
       await new Promise((r) => setTimeout(r, 300));
 
       const canvases = [];
@@ -256,14 +260,27 @@ export default function MPPReportView() {
 
         const canvas = await html2canvas(el, {
           scale: 2,
+=======
+      const canvases = [];
+
+      for (const tab of TABS) {
+        setActiveTab(tab.key);
+        await new Promise((r) => setTimeout(r, 250));
+
+        const canvas = await html2canvas(el, {
+          scale: 1.5,
+>>>>>>> d324039 (SCRUM-273 SCRUM-319 SCRUM-321 SCRUM-322: fix pdf export preview modal)
           useCORS: true,
           backgroundColor: '#ffffff',
           scrollY: 0,
           scrollX: 0,
+<<<<<<< HEAD
           width: el.scrollWidth,
           height: el.scrollHeight,
           windowWidth: Math.max(1024, el.scrollWidth),
           windowHeight: Math.max(rect.height, el.scrollHeight),
+=======
+>>>>>>> d324039 (SCRUM-273 SCRUM-319 SCRUM-321 SCRUM-322: fix pdf export preview modal)
         });
         canvases.push(canvas);
       }
@@ -286,12 +303,20 @@ export default function MPPReportView() {
   };
 
   const togglePage = (idx) => {
+<<<<<<< HEAD
     setSelectedPages((prev) => {
       const next = prev.includes(idx)
         ? prev.filter((i) => i !== idx)
         : [...prev, idx].sort((a, b) => a - b);
       return next;
     });
+=======
+    setSelectedPages((prev) =>
+      prev.includes(idx)
+        ? prev.filter((i) => i !== idx)
+        : [...prev, idx].sort((a, b) => a - b)
+    );
+>>>>>>> d324039 (SCRUM-273 SCRUM-319 SCRUM-321 SCRUM-322: fix pdf export preview modal)
   };
 
   const selectAllPages = () => {
@@ -302,6 +327,7 @@ export default function MPPReportView() {
     }
   };
 
+<<<<<<< HEAD
   useEffect(() => {
     if (previewIndex >= visiblePages.length) {
       setPreviewIndex(Math.max(0, visiblePages.length - 1));
@@ -310,6 +336,10 @@ export default function MPPReportView() {
 
   const downloadFromPreview = () => {
     if (!visiblePages.length) return;
+=======
+  const downloadFromPreview = () => {
+    if (!previewPages.length || selectedPages.length === 0) return;
+>>>>>>> d324039 (SCRUM-273 SCRUM-319 SCRUM-321 SCRUM-322: fix pdf export preview modal)
 
     const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
     const pageW = pdf.internal.pageSize.getWidth();
@@ -318,7 +348,13 @@ export default function MPPReportView() {
     const availW = pageW - margin * 2;
     const availH = pageH - margin * 2;
 
+<<<<<<< HEAD
     visiblePages.forEach((canvas, i) => {
+=======
+    selectedPages.forEach((pageIdx, i) => {
+      const canvas = previewPages[pageIdx];
+      if (!canvas) return;
+>>>>>>> d324039 (SCRUM-273 SCRUM-319 SCRUM-321 SCRUM-322: fix pdf export preview modal)
       if (i > 0) pdf.addPage();
 
       const imgData = canvas.toDataURL('image/jpeg', 0.95);
@@ -987,12 +1023,20 @@ export default function MPPReportView() {
 
       {previewPages.length > 0 && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+<<<<<<< HEAD
           <div className="w-full max-w-4xl h-[86vh] rounded-2xl bg-white shadow-2xl overflow-hidden flex flex-col">
+=======
+          <div className="w-full max-w-5xl h-[86vh] rounded-2xl bg-white shadow-2xl overflow-hidden flex flex-col">
+>>>>>>> d324039 (SCRUM-273 SCRUM-319 SCRUM-321 SCRUM-322: fix pdf export preview modal)
             <div className="flex items-center justify-between border-b border-[#E3DEE0] px-5 py-3 shrink-0">
               <div>
                 <h2 className="text-base font-bold text-[#1F1A1C]">Print Preview</h2>
                 <p className="text-xs text-[#6B6468]">
+<<<<<<< HEAD
                   A4 Portrait · {visiblePages.length} {visiblePages.length === 1 ? 'page' : 'pages'}
+=======
+                  A4 Portrait · {previewPages.length} {previewPages.length === 1 ? 'page' : 'pages'}
+>>>>>>> d324039 (SCRUM-273 SCRUM-319 SCRUM-321 SCRUM-322: fix pdf export preview modal)
                 </p>
               </div>
               <button
@@ -1007,6 +1051,7 @@ export default function MPPReportView() {
             </div>
 
             <div className="flex-1 min-h-0 flex overflow-hidden">
+<<<<<<< HEAD
               <div className="pdf-preview-stage">
                 {visiblePages.length > 0 ? (
                   <div className="pdf-preview-sheet">
@@ -1023,6 +1068,18 @@ export default function MPPReportView() {
               </div>
 
               <aside className="w-[280px] shrink-0 border-l border-[#E3DEE0] bg-white p-5 flex flex-col overflow-y-auto">
+=======
+              <div className="flex-1 min-w-0 bg-[#E9E6E8] p-4 flex items-center justify-center overflow-hidden">
+                <div className="pdf-preview-sheet">
+                  <img
+                    src={previewPages[previewIndex].toDataURL('image/jpeg', 0.95)}
+                    alt={`PDF preview page ${previewIndex + 1}`}
+                  />
+                </div>
+              </div>
+
+              <aside className="w-[300px] shrink-0 border-l border-[#E3DEE0] bg-white p-5 flex flex-col overflow-y-auto">
+>>>>>>> d324039 (SCRUM-273 SCRUM-319 SCRUM-321 SCRUM-322: fix pdf export preview modal)
                 <div>
                   <p className="text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">
                     Page
@@ -1031,20 +1088,34 @@ export default function MPPReportView() {
                     <button
                       type="button"
                       onClick={() => setPreviewIndex((i) => Math.max(0, i - 1))}
+<<<<<<< HEAD
                       disabled={previewIndex === 0 || visiblePages.length === 0}
+=======
+                      disabled={previewIndex === 0}
+>>>>>>> d324039 (SCRUM-273 SCRUM-319 SCRUM-321 SCRUM-322: fix pdf export preview modal)
                       className="h-8 w-8 rounded-md border border-[#E3DEE0] bg-white text-sm font-semibold text-[#1F1A1C] hover:bg-[#FAF3F6] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center"
                     >
                       ‹
                     </button>
                     <span className="text-sm font-semibold text-[#1F1A1C]">
+<<<<<<< HEAD
                       {visiblePages.length === 0 ? '0 / 0' : `${previewIndex + 1} / ${visiblePages.length}`}
+=======
+                      {previewIndex + 1} / {previewPages.length}
+>>>>>>> d324039 (SCRUM-273 SCRUM-319 SCRUM-321 SCRUM-322: fix pdf export preview modal)
                     </span>
                     <button
                       type="button"
                       onClick={() =>
+<<<<<<< HEAD
                         setPreviewIndex((i) => Math.min(visiblePages.length - 1, i + 1))
                       }
                       disabled={previewIndex >= visiblePages.length - 1}
+=======
+                        setPreviewIndex((i) => Math.min(previewPages.length - 1, i + 1))
+                      }
+                      disabled={previewIndex >= previewPages.length - 1}
+>>>>>>> d324039 (SCRUM-273 SCRUM-319 SCRUM-321 SCRUM-322: fix pdf export preview modal)
                       className="h-8 w-8 rounded-md border border-[#E3DEE0] bg-white text-sm font-semibold text-[#1F1A1C] hover:bg-[#FAF3F6] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center"
                     >
                       ›
@@ -1100,7 +1171,11 @@ export default function MPPReportView() {
                     disabled={selectedPages.length === 0}
                     className="w-full rounded-lg bg-[#7A1F3D] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#651830] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
+<<<<<<< HEAD
                     Save as PDF ({visiblePages.length})
+=======
+                    Save as PDF ({selectedPages.length})
+>>>>>>> d324039 (SCRUM-273 SCRUM-319 SCRUM-321 SCRUM-322: fix pdf export preview modal)
                   </button>
                   <button
                     onClick={() => setPreviewPages([])}

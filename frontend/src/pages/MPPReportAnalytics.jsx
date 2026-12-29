@@ -659,7 +659,11 @@ export default function MPPReportAnalytics() {
 
       {previewCanvas && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+<<<<<<< HEAD
           <div className="w-full max-w-4xl h-[86vh] rounded-2xl bg-white shadow-2xl overflow-hidden flex flex-col">
+=======
+          <div className="w-full max-w-5xl h-[86vh] rounded-2xl bg-white shadow-2xl overflow-hidden flex flex-col">
+>>>>>>> d324039 (SCRUM-273 SCRUM-319 SCRUM-321 SCRUM-322: fix pdf export preview modal)
             <div className="flex items-center justify-between border-b border-[#E3DEE0] px-5 py-3 shrink-0">
               <div>
                 <h2 className="text-base font-bold text-[#1F1A1C]">Print Preview</h2>
@@ -677,7 +681,11 @@ export default function MPPReportAnalytics() {
             </div>
 
             <div className="flex-1 min-h-0 flex overflow-hidden">
+<<<<<<< HEAD
               <div className="pdf-preview-stage">
+=======
+              <div className="flex-1 min-w-0 bg-[#E9E6E8] p-4 flex items-center justify-center overflow-hidden">
+>>>>>>> d324039 (SCRUM-273 SCRUM-319 SCRUM-321 SCRUM-322: fix pdf export preview modal)
                 <div className="pdf-preview-sheet">
                   <img src={previewCanvas.toDataURL('image/jpeg', 0.95)} alt="PDF preview" />
                 </div>
@@ -690,7 +698,13 @@ export default function MPPReportAnalytics() {
                   </p>
                   <div className="mt-3 rounded-lg border border-[#E3DEE0] bg-[#FAF9FA] px-3 py-2.5">
                     <p className="text-xs font-semibold text-[#1F1A1C]">Reports &amp; Analytics</p>
+<<<<<<< HEAD
                     <p className="mt-0.5 text-[11px] text-[#6B6468]">A4 Portrait · 1 page</p>
+=======
+                    <p className="mt-0.5 text-[11px] text-[#6B6468]">
+                      A4 Portrait · 1 page
+                    </p>
+>>>>>>> d324039 (SCRUM-273 SCRUM-319 SCRUM-321 SCRUM-322: fix pdf export preview modal)
                   </div>
                 </div>
 

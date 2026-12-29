@@ -34,12 +34,15 @@ body {
 }
 .report-export-root.exporting .pdf-only {
   display: block !important;
+<<<<<<< HEAD
 }
 
 .report-export-root.exporting {
   width: 1024px !important;
   max-width: none !important;
   background: #ffffff;
+=======
+>>>>>>> d324039 (SCRUM-273 SCRUM-319 SCRUM-321 SCRUM-322: fix pdf export preview modal)
 }
 
 .report-export-root section,
@@ -50,6 +53,7 @@ body {
   page-break-inside: avoid;
 }
 
+<<<<<<< HEAD
 .pdf-preview-stage {
   flex: 1;
   min-width: 0;
@@ -61,21 +65,21 @@ body {
   overflow: hidden;
 }
 
+=======
+>>>>>>> d324039 (SCRUM-273 SCRUM-319 SCRUM-321 SCRUM-322: fix pdf export preview modal)
 .pdf-preview-sheet {
   aspect-ratio: 210 / 297;
   height: 100%;
   max-height: 100%;
-  width: auto;
   max-width: 100%;
+  width: auto;
   background: #ffffff;
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.16);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
   border: 1px solid #E3DEE0;
-  padding: 3.81%;
-  box-sizing: border-box;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
-  overflow: hidden;
 }
 
 .pdf-preview-sheet img {
