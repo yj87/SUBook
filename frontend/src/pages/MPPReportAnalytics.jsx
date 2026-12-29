@@ -56,8 +56,6 @@ export default function MPPReportAnalytics() {
     return () => { cancelled = true; };
   }, []);
 
-  // ── Scoped booking sets ──────────────────────────────────────────
-
   const baseFilteredBookings = useMemo(() => {
     let result = bookings;
     if (filterVenue !== 'all') result = result.filter((b) => b.venues?.venue_name === filterVenue);
@@ -123,8 +121,6 @@ export default function MPPReportAnalytics() {
     return { verifiedIds, refundedIds, paidIds };
   };
 
-  // ── Monthly breakdown ───────────────────
-
   const monthlyBreakdown = useMemo(() => {
     const now = new Date();
     const year = now.getFullYear();
@@ -177,8 +173,6 @@ export default function MPPReportAnalytics() {
     );
   }, [monthlyBreakdown]);
 
-  // ── KPI stats ────────────────────────────────────────────────────
-
   const stats = useMemo(() => {
     const scopedBookings = periodFilteredBookings;
     const total = scopedBookings.length;
@@ -197,8 +191,6 @@ export default function MPPReportAnalytics() {
     return { total, confirmed, cancelled, revenue };
   }, [periodFilteredBookings, payments]);
 
-  // ── Venue usage ──────────────────────────────────────────────────
-
   const venueUsage = useMemo(() => {
     const counts = new Map();
     venueUsageBookings.forEach((b) => {
@@ -214,8 +206,6 @@ export default function MPPReportAnalytics() {
     () => Math.max(1, ...venueUsage.map((v) => v.count)),
     [venueUsage]
   );
-
-  // ── Financial summary ────────────────────────────────────────────
 
   const financial = useMemo(() => {
     const scopedBookings = periodFilteredBookings;
@@ -245,7 +235,6 @@ export default function MPPReportAnalytics() {
       maximumFractionDigits: 2,
     })}`;
 
-  // ── PDF capture (opens preview) ──────────────────────────────────
   const handleExportPDF = async () => {
     const el = reportRef.current;
     if (!el) return;
@@ -271,7 +260,6 @@ export default function MPPReportAnalytics() {
     }
   };
 
-  // ── Download from preview canvas ─────────────────────────────────
   const downloadFromPreview = () => {
     if (!previewCanvas) return;
 
@@ -310,7 +298,6 @@ export default function MPPReportAnalytics() {
 
       <main className="flex-1 min-w-0 overflow-y-auto">
         <div className="p-4 md:p-10">
-          {/* Visible page header */}
           <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-6">
             <div>
               <h1 className="text-2xl md:text-[28px] font-bold text-[#1F1A1C]">
@@ -336,9 +323,7 @@ export default function MPPReportAnalytics() {
             </div>
           </div>
 
-          {/* Export area */}
           <div ref={reportRef} className="report-export-root">
-            {/* PDF-only metadata (hidden on screen, shown during capture) */}
             <div className="pdf-only mb-4 border-b border-[#E3DEE0] pb-3">
               <h2 className="text-lg font-bold text-[#1F1A1C]">Reports &amp; Analytics</h2>
               <p className="text-xs text-[#6B6468]">
@@ -347,7 +332,6 @@ export default function MPPReportAnalytics() {
               </p>
             </div>
 
-            {/* Filter bar */}
             <div className="rounded-xl border border-[#E3DEE0] bg-white p-4 mb-6">
               <div className="flex flex-wrap items-end gap-4">
                 <div className="flex-1 min-w-[140px]">
@@ -431,7 +415,6 @@ export default function MPPReportAnalytics() {
 
             {!loading && !error && (
               <>
-                {/* KPI cards */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
                   <KpiCard label="Total bookings" value={stats.total} accentColor="#7A1F3D" />
                   <KpiCard label="Confirmed" value={stats.confirmed} accentColor="#17703A" />
@@ -444,7 +427,6 @@ export default function MPPReportAnalytics() {
                   />
                 </div>
 
-                {/* Venue usage + financial */}
                 <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 mb-6">
                   <section className="lg:col-span-3 rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
                     <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
@@ -553,7 +535,6 @@ export default function MPPReportAnalytics() {
                   </section>
                 </div>
 
-                {/* Monthly breakdown */}
                 <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
                   <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-4 flex items-center justify-between gap-3 flex-wrap">
                     <div>
@@ -676,12 +657,14 @@ export default function MPPReportAnalytics() {
         </div>
       </main>
 
-      {/* PDF Preview Modal */}
       {previewCanvas && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-4xl rounded-2xl bg-white shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between border-b border-[#E3DEE0] p-4">
-              <h2 className="text-lg font-bold text-[#1F1A1C]">PDF Preview</h2>
+          <div className="w-full max-w-5xl h-[86vh] rounded-2xl bg-white shadow-2xl overflow-hidden flex flex-col">
+            <div className="flex items-center justify-between border-b border-[#E3DEE0] px-5 py-3 shrink-0">
+              <div>
+                <h2 className="text-base font-bold text-[#1F1A1C]">Print Preview</h2>
+                <p className="text-xs text-[#6B6468]">A4 Portrait · 1 page</p>
+              </div>
               <button
                 onClick={() => setPreviewCanvas(null)}
                 className="rounded-full p-1 text-[#6B6468] hover:bg-gray-100 hover:text-[#A12632] cursor-pointer"
@@ -692,26 +675,62 @@ export default function MPPReportAnalytics() {
                 </svg>
               </button>
             </div>
-            <div className="max-h-[70vh] overflow-auto p-4 bg-[#F6F4F5]">
-              <img
-                src={previewCanvas.toDataURL('image/jpeg', 0.95)}
-                alt="PDF preview"
-                className="w-full rounded shadow"
-              />
-            </div>
-            <div className="flex justify-end gap-3 border-t border-[#E3DEE0] bg-white p-4">
-              <button
-                onClick={() => setPreviewCanvas(null)}
-                className="rounded-lg border border-[#E3DEE0] bg-white px-5 py-2 text-sm font-semibold text-[#1F1A1C] hover:bg-gray-50 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={downloadFromPreview}
-                className="rounded-lg bg-[#7A1F3D] px-5 py-2 text-sm font-semibold text-white hover:bg-[#651830] cursor-pointer"
-              >
-                Download PDF
-              </button>
+
+            <div className="flex-1 min-h-0 flex overflow-hidden">
+              <div className="flex-1 min-w-0 bg-[#E9E6E8] p-4 flex items-center justify-center overflow-hidden">
+                <div className="pdf-preview-sheet">
+                  <img src={previewCanvas.toDataURL('image/jpeg', 0.95)} alt="PDF preview" />
+                </div>
+              </div>
+
+              <aside className="w-[280px] shrink-0 border-l border-[#E3DEE0] bg-white p-5 flex flex-col overflow-y-auto">
+                <div>
+                  <p className="text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">
+                    Document
+                  </p>
+                  <div className="mt-3 rounded-lg border border-[#E3DEE0] bg-[#FAF9FA] px-3 py-2.5">
+                    <p className="text-xs font-semibold text-[#1F1A1C]">Reports &amp; Analytics</p>
+                    <p className="mt-0.5 text-[11px] text-[#6B6468]">
+                      A4 Portrait · 1 page
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-5 border-t border-[#E3DEE0] pt-4">
+                  <p className="text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">
+                    Filters applied
+                  </p>
+                  <dl className="mt-2 space-y-1.5 text-xs">
+                    <div className="flex justify-between">
+                      <dt className="text-[#6B6468]">Period</dt>
+                      <dd className="font-semibold text-[#1F1A1C]">{filterPeriod}</dd>
+                    </div>
+                    <div className="flex justify-between">
+                      <dt className="text-[#6B6468]">Venue</dt>
+                      <dd className="font-semibold text-[#1F1A1C]">{filterVenue}</dd>
+                    </div>
+                    <div className="flex justify-between">
+                      <dt className="text-[#6B6468]">User type</dt>
+                      <dd className="font-semibold text-[#1F1A1C]">{filterUserType}</dd>
+                    </div>
+                  </dl>
+                </div>
+
+                <div className="mt-auto border-t border-[#E3DEE0] pt-4 flex flex-col gap-2">
+                  <button
+                    onClick={downloadFromPreview}
+                    className="w-full rounded-lg bg-[#7A1F3D] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#651830] cursor-pointer"
+                  >
+                    Save as PDF
+                  </button>
+                  <button
+                    onClick={() => setPreviewCanvas(null)}
+                    className="w-full rounded-lg border border-[#E3DEE0] bg-white px-4 py-2.5 text-sm font-semibold text-[#1F1A1C] hover:bg-gray-50 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </aside>
             </div>
           </div>
         </div>
