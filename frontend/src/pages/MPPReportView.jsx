@@ -19,7 +19,6 @@ import { supabase } from '../supabaseClient';
 import MPPSidebar from '../components/MPPSidebar';
 import ProfileModal from '../components/ProfileModal';
 
-// ── Inline datalabels plugin for BAR charts only ──────────────────
 const barDataLabelsPlugin = {
   id: 'barDataLabels',
   afterDatasetsDraw(chart) {
@@ -106,7 +105,10 @@ export default function MPPReportView() {
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  const [previewCanvas, setPreviewCanvas] = useState(null);
+  const [previewPages, setPreviewPages] = useState([]);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewIndex, setPreviewIndex] = useState(0);
+  const [selectedPages, setSelectedPages] = useState([0, 1, 2]);
 
   const [activeTab, setActiveTab] = useState('status');
   const [selectedMonth, setSelectedMonth] = useState('all');
@@ -226,66 +228,95 @@ export default function MPPReportView() {
     return `${MONTH_NAMES[selectedMonth - 1]} ${selectedYear}`;
   }, [selectedMonth, selectedYear]);
 
-  // ── PDF capture (opens preview) ──────────────────────────────────
-  const handleExportPDF = async () => {
+  const captureAllPages = async () => {
     const el = reportRef.current;
     if (!el) return;
 
     const prevAnim = ChartJS.defaults.animation;
     ChartJS.defaults.animation = false;
 
+    setPreviewLoading(true);
+
     try {
       el.classList.add('exporting');
-      await new Promise((r) => setTimeout(r, 200));
+      const canvases = [];
 
-      const canvas = await html2canvas(el, {
-        scale: 1.5,
-        useCORS: true,
-        backgroundColor: '#ffffff',
-        scrollY: 0,
-        scrollX: 0,
-      });
+      for (const tab of TABS) {
+        setActiveTab(tab.key);
+        await new Promise((r) => setTimeout(r, 250));
 
-      setPreviewCanvas(canvas);
+        const canvas = await html2canvas(el, {
+          scale: 1.5,
+          useCORS: true,
+          backgroundColor: '#ffffff',
+          scrollY: 0,
+          scrollX: 0,
+        });
+        canvases.push(canvas);
+      }
+
+      setPreviewPages(canvases);
+      setSelectedPages(canvases.map((_, i) => i));
+      setPreviewIndex(0);
     } catch (err) {
       console.error('PDF export failed:', err);
       alert('Failed to export PDF: ' + (err?.message || err));
     } finally {
       el.classList.remove('exporting');
       ChartJS.defaults.animation = prevAnim;
+      setPreviewLoading(false);
     }
   };
 
-  // ── Download from preview canvas ─────────────────────────────────
-  const downloadFromPreview = () => {
-    if (!previewCanvas) return;
+  const handleExportPDF = async () => {
+    await captureAllPages();
+  };
 
-    const imgData = previewCanvas.toDataURL('image/jpeg', 0.95);
+  const togglePage = (idx) => {
+    setSelectedPages((prev) =>
+      prev.includes(idx)
+        ? prev.filter((i) => i !== idx)
+        : [...prev, idx].sort((a, b) => a - b)
+    );
+  };
+
+  const selectAllPages = () => {
+    if (selectedPages.length === previewPages.length) {
+      setSelectedPages([]);
+    } else {
+      setSelectedPages(previewPages.map((_, i) => i));
+    }
+  };
+
+  const downloadFromPreview = () => {
+    if (!previewPages.length || selectedPages.length === 0) return;
+
     const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
     const pageW = pdf.internal.pageSize.getWidth();
     const pageH = pdf.internal.pageSize.getHeight();
-    const margin = 10;
-    const imgW = pageW - margin * 2;
-    const imgH = (previewCanvas.height * imgW) / previewCanvas.width;
+    const margin = 8;
+    const availW = pageW - margin * 2;
+    const availH = pageH - margin * 2;
 
-    let heightLeft = imgH;
-    let position = margin;
+    selectedPages.forEach((pageIdx, i) => {
+      const canvas = previewPages[pageIdx];
+      if (!canvas) return;
+      if (i > 0) pdf.addPage();
 
-    pdf.addImage(imgData, 'JPEG', margin, position, imgW, imgH);
-    heightLeft -= pageH - margin * 2;
+      const imgData = canvas.toDataURL('image/jpeg', 0.95);
+      const scale = Math.min(availW / canvas.width, availH / canvas.height);
+      const imgW = canvas.width * scale;
+      const imgH = canvas.height * scale;
+      const x = (pageW - imgW) / 2;
+      const y = (pageH - imgH) / 2;
 
-    while (heightLeft > 0) {
-      position = heightLeft - imgH + margin;
-      pdf.addPage();
-      pdf.addImage(imgData, 'JPEG', margin, position, imgW, imgH);
-      heightLeft -= pageH - margin * 2;
-    }
+      pdf.addImage(imgData, 'JPEG', x, y, imgW, imgH);
+    });
 
     pdf.save(`detailed-report-${filterLabel.replace(/\s+/g, '-')}.pdf`);
-    setPreviewCanvas(null);
+    setPreviewPages([]);
   };
 
-  // ── Booking Status ────────────────────────────────────────────────
   const statusBreakdown = useMemo(() => {
     return STATUS_LIST.map((s) => {
       const matching = scopedBookings.filter((b) => b.status === s.key);
@@ -351,7 +382,6 @@ export default function MPPReportView() {
     };
   }, [trendBookings, trendYear]);
 
-  // ── Venue Usage ───────────────────────────────────────────────────
   const venueBreakdown = useMemo(() => {
     const map = new Map();
     scopedBookings.forEach((b) => {
@@ -431,7 +461,6 @@ export default function MPPReportView() {
     []
   );
 
-  // ── Financial ─────────────────────────────────────────────────────
   const financialByMonth = useMemo(() => {
     const months = Array.from({ length: 12 }, (_, i) => ({
       monthIndex: i,
@@ -564,7 +593,6 @@ export default function MPPReportView() {
 
       <main className="flex-1 min-w-0 overflow-y-auto">
         <div className="p-4 md:p-10">
-          {/* Back button (outside PDF) */}
           <button
             type="button"
             onClick={() => navigate('/mpp-dashboard/reports')}
@@ -576,7 +604,6 @@ export default function MPPReportView() {
             Back to Reports &amp; Analytics
           </button>
 
-          {/* Visible page header (NOT exported) */}
           <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-6">
             <div>
               <h1 className="text-2xl md:text-[28px] font-bold text-[#1F1A1C]">
@@ -595,16 +622,15 @@ export default function MPPReportView() {
               </Link>
               <button
                 onClick={handleExportPDF}
-                className="inline-flex items-center gap-2 h-10 px-5 rounded-lg bg-[#7A1F3D] text-white text-sm font-semibold hover:bg-[#651830] cursor-pointer shadow-sm transition-colors"
+                disabled={previewLoading}
+                className="inline-flex items-center gap-2 h-10 px-5 rounded-lg bg-[#7A1F3D] text-white text-sm font-semibold hover:bg-[#651830] cursor-pointer shadow-sm transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
               >
-                Export PDF
+                {previewLoading ? 'Preparing…' : 'Export PDF'}
               </button>
             </div>
           </div>
 
-          {/* Export area */}
           <div ref={reportRef} className="report-export-root">
-            {/* PDF-only metadata (hidden on screen, shown during capture) */}
             <div className="pdf-only mb-4 border-b border-[#E3DEE0] pb-3">
               <h2 className="text-lg font-bold text-[#1F1A1C]">Detailed Reports</h2>
               <p className="text-xs text-[#6B6468]">
@@ -612,7 +638,6 @@ export default function MPPReportView() {
               </p>
             </div>
 
-            {/* Month + Year pickers */}
             <div className="rounded-xl border border-[#E3DEE0] bg-white p-4 mb-6">
               <div className="flex flex-wrap items-end gap-4">
                 <div className="min-w-[160px]">
@@ -683,7 +708,6 @@ export default function MPPReportView() {
 
             {!loading && !error && (
               <>
-                {/* Tabs */}
                 <div className="mb-6 flex flex-wrap gap-2">
                   {TABS.map((t) => (
                     <button
@@ -700,7 +724,6 @@ export default function MPPReportView() {
                   ))}
                 </div>
 
-                {/* TAB 1 — Booking Status */}
                 {activeTab === 'status' && (
                   <>
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
@@ -772,7 +795,6 @@ export default function MPPReportView() {
                   </>
                 )}
 
-                {/* TAB 2 — Venue Usage */}
                 {activeTab === 'venue' && (
                   <>
                     <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden mb-6">
@@ -850,7 +872,6 @@ export default function MPPReportView() {
                   </>
                 )}
 
-                {/* TAB 3 — Financial */}
                 {activeTab === 'financial' && (
                   <>
                     <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden mb-6">
@@ -946,14 +967,18 @@ export default function MPPReportView() {
         </div>
       </main>
 
-      {/* PDF Preview Modal */}
-      {previewCanvas && (
+      {previewPages.length > 0 && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-4xl rounded-2xl bg-white shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between border-b border-[#E3DEE0] p-4">
-              <h2 className="text-lg font-bold text-[#1F1A1C]">PDF Preview</h2>
+          <div className="w-full max-w-5xl h-[86vh] rounded-2xl bg-white shadow-2xl overflow-hidden flex flex-col">
+            <div className="flex items-center justify-between border-b border-[#E3DEE0] px-5 py-3 shrink-0">
+              <div>
+                <h2 className="text-base font-bold text-[#1F1A1C]">Print Preview</h2>
+                <p className="text-xs text-[#6B6468]">
+                  A4 Portrait · {previewPages.length} {previewPages.length === 1 ? 'page' : 'pages'}
+                </p>
+              </div>
               <button
-                onClick={() => setPreviewCanvas(null)}
+                onClick={() => setPreviewPages([])}
                 className="rounded-full p-1 text-[#6B6468] hover:bg-gray-100 hover:text-[#A12632] cursor-pointer"
                 aria-label="Close"
               >
@@ -962,26 +987,105 @@ export default function MPPReportView() {
                 </svg>
               </button>
             </div>
-            <div className="max-h-[70vh] overflow-auto p-4 bg-[#F6F4F5]">
-              <img
-                src={previewCanvas.toDataURL('image/jpeg', 0.95)}
-                alt="PDF preview"
-                className="w-full rounded shadow"
-              />
-            </div>
-            <div className="flex justify-end gap-3 border-t border-[#E3DEE0] bg-white p-4">
-              <button
-                onClick={() => setPreviewCanvas(null)}
-                className="rounded-lg border border-[#E3DEE0] bg-white px-5 py-2 text-sm font-semibold text-[#1F1A1C] hover:bg-gray-50 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={downloadFromPreview}
-                className="rounded-lg bg-[#7A1F3D] px-5 py-2 text-sm font-semibold text-white hover:bg-[#651830] cursor-pointer"
-              >
-                Download PDF
-              </button>
+
+            <div className="flex-1 min-h-0 flex overflow-hidden">
+              <div className="flex-1 min-w-0 bg-[#E9E6E8] p-4 flex items-center justify-center overflow-hidden">
+                <div className="pdf-preview-sheet">
+                  <img
+                    src={previewPages[previewIndex].toDataURL('image/jpeg', 0.95)}
+                    alt={`PDF preview page ${previewIndex + 1}`}
+                  />
+                </div>
+              </div>
+
+              <aside className="w-[300px] shrink-0 border-l border-[#E3DEE0] bg-white p-5 flex flex-col overflow-y-auto">
+                <div>
+                  <p className="text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">
+                    Page
+                  </p>
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewIndex((i) => Math.max(0, i - 1))}
+                      disabled={previewIndex === 0}
+                      className="h-8 w-8 rounded-md border border-[#E3DEE0] bg-white text-sm font-semibold text-[#1F1A1C] hover:bg-[#FAF3F6] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center"
+                    >
+                      ‹
+                    </button>
+                    <span className="text-sm font-semibold text-[#1F1A1C]">
+                      {previewIndex + 1} / {previewPages.length}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPreviewIndex((i) => Math.min(previewPages.length - 1, i + 1))
+                      }
+                      disabled={previewIndex >= previewPages.length - 1}
+                      className="h-8 w-8 rounded-md border border-[#E3DEE0] bg-white text-sm font-semibold text-[#1F1A1C] hover:bg-[#FAF3F6] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center"
+                    >
+                      ›
+                    </button>
+                  </div>
+                </div>
+
+                <div className="mt-5 border-t border-[#E3DEE0] pt-4">
+                  <div className="flex items-center justify-between">
+                    <p className="text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">
+                      Pages to include
+                    </p>
+                    <button
+                      type="button"
+                      onClick={selectAllPages}
+                      className="text-[11px] font-semibold text-[#7A1F3D] hover:underline cursor-pointer"
+                    >
+                      {selectedPages.length === previewPages.length ? 'Clear all' : 'Select all'}
+                    </button>
+                  </div>
+
+                  <div className="mt-3 space-y-2">
+                    {previewPages.map((_, idx) => {
+                      const checked = selectedPages.includes(idx);
+                      return (
+                        <label
+                          key={idx}
+                          className="flex items-center gap-2.5 rounded-lg border border-[#E3DEE0] px-3 py-2 cursor-pointer hover:bg-[#FAF3F6]"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => togglePage(idx)}
+                            className="h-4 w-4 accent-[#7A1F3D] cursor-pointer"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-[#1F1A1C]">
+                              Page {idx + 1}
+                            </p>
+                            <p className="text-[11px] text-[#6B6468] truncate">
+                              {TABS[idx]?.label}
+                            </p>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="mt-auto border-t border-[#E3DEE0] pt-4 flex flex-col gap-2">
+                  <button
+                    onClick={downloadFromPreview}
+                    disabled={selectedPages.length === 0}
+                    className="w-full rounded-lg bg-[#7A1F3D] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#651830] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    Save as PDF ({selectedPages.length})
+                  </button>
+                  <button
+                    onClick={() => setPreviewPages([])}
+                    className="w-full rounded-lg border border-[#E3DEE0] bg-white px-4 py-2.5 text-sm font-semibold text-[#1F1A1C] hover:bg-gray-50 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </aside>
             </div>
           </div>
         </div>
