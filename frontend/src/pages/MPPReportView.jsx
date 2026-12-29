@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -13,6 +13,8 @@ import {
   Legend,
 } from 'chart.js';
 import { Bar, Doughnut, Line } from 'react-chartjs-2';
+import html2canvas from 'html2canvas-pro';
+import jsPDF from 'jspdf';
 import { supabase } from '../supabaseClient';
 import MPPSidebar from '../components/MPPSidebar';
 import ProfileModal from '../components/ProfileModal';
@@ -91,20 +93,11 @@ const TABS = [
   { key: 'financial', label: 'Financial' },
 ];
 
-// ── Canonical financial model ──────────────────────────────────────
-// Total payment      = quoted_rate + quoted_deposit (paid once)
-// Revenue            = quoted_rate for bookings that were paid
-//                      (booking status confirmed OR refunded; payment verified OR refunded)
-//                      — rate is non-refundable, so refunding a deposit must not drop it
-// Deposit pending    = quoted_deposit for CONFIRMED bookings with VERIFIED payment only
-// Refund             = quoted_deposit for REFUNDED payments
-// Deposit collected  = deposit pending + refund
-// ───────────────────────────────────────────────────────────────────
-
 const REVENUE_BOOKING_STATUSES = ['confirmed', 'refunded'];
 
 export default function MPPReportView() {
   const navigate = useNavigate();
+  const reportRef = useRef(null);
 
   const [bookings, setBookings] = useState([]);
   const [payments, setPayments] = useState([]);
@@ -113,8 +106,9 @@ export default function MPPReportView() {
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  const [activeTab, setActiveTab] = useState('status');
+  const [previewCanvas, setPreviewCanvas] = useState(null);
 
+  const [activeTab, setActiveTab] = useState('status');
   const [selectedMonth, setSelectedMonth] = useState('all');
   const [selectedYear, setSelectedYear] = useState('all');
 
@@ -177,7 +171,6 @@ export default function MPPReportView() {
     [payments, scopedBookingIds]
   );
 
-  // ── Payment-status lookups (scoped) ──────────────────────────────
   const paymentStatusLookup = useMemo(() => {
     const verifiedIds = new Set();
     const refundedIds = new Set();
@@ -196,7 +189,6 @@ export default function MPPReportView() {
 
   const { verifiedIds, paidIds } = paymentStatusLookup;
 
-  // Revenue-eligible: booking confirmed OR refunded, payment paid (verified or refunded).
   const isRevenueEligible = (b) =>
     REVENUE_BOOKING_STATUSES.includes(b.status) && paidIds.has(b.booking_id);
 
@@ -233,6 +225,65 @@ export default function MPPReportView() {
     if (selectedYear === 'all') return `Every ${MONTH_NAMES[selectedMonth - 1]}`;
     return `${MONTH_NAMES[selectedMonth - 1]} ${selectedYear}`;
   }, [selectedMonth, selectedYear]);
+
+  // ── PDF capture (opens preview) ──────────────────────────────────
+  const handleExportPDF = async () => {
+    const el = reportRef.current;
+    if (!el) return;
+
+    const prevAnim = ChartJS.defaults.animation;
+    ChartJS.defaults.animation = false;
+
+    try {
+      el.classList.add('exporting');
+      await new Promise((r) => setTimeout(r, 200));
+
+      const canvas = await html2canvas(el, {
+        scale: 1.5,
+        useCORS: true,
+        backgroundColor: '#ffffff',
+        scrollY: 0,
+        scrollX: 0,
+      });
+
+      setPreviewCanvas(canvas);
+    } catch (err) {
+      console.error('PDF export failed:', err);
+      alert('Failed to export PDF: ' + (err?.message || err));
+    } finally {
+      el.classList.remove('exporting');
+      ChartJS.defaults.animation = prevAnim;
+    }
+  };
+
+  // ── Download from preview canvas ─────────────────────────────────
+  const downloadFromPreview = () => {
+    if (!previewCanvas) return;
+
+    const imgData = previewCanvas.toDataURL('image/jpeg', 0.95);
+    const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+    const pageW = pdf.internal.pageSize.getWidth();
+    const pageH = pdf.internal.pageSize.getHeight();
+    const margin = 10;
+    const imgW = pageW - margin * 2;
+    const imgH = (previewCanvas.height * imgW) / previewCanvas.width;
+
+    let heightLeft = imgH;
+    let position = margin;
+
+    pdf.addImage(imgData, 'JPEG', margin, position, imgW, imgH);
+    heightLeft -= pageH - margin * 2;
+
+    while (heightLeft > 0) {
+      position = heightLeft - imgH + margin;
+      pdf.addPage();
+      pdf.addImage(imgData, 'JPEG', margin, position, imgW, imgH);
+      heightLeft -= pageH - margin * 2;
+    }
+
+    pdf.save(`detailed-report-${filterLabel.replace(/\s+/g, '-')}.pdf`);
+    setPreviewCanvas(null);
+  };
 
   // ── Booking Status ────────────────────────────────────────────────
   const statusBreakdown = useMemo(() => {
@@ -327,7 +378,6 @@ export default function MPPReportView() {
           .filter((b) => ids.has(b.booking_id) && isRevenueEligible(b))
           .reduce((s, b) => s + Number(b.quoted_rate || 0), 0);
 
-        // Deposit pending refund: CONFIRMED booking + VERIFIED payment only.
         const depositPending = scopedBookings
           .filter(
             (b) =>
@@ -400,22 +450,18 @@ export default function MPPReportView() {
       const isVerified = trendPaymentStatusLookup.verifiedIds.has(b.booking_id);
       const isRefunded = trendPaymentStatusLookup.refundedIds.has(b.booking_id);
 
-      // Revenue: booking confirmed OR refunded, payment paid (verified OR refunded).
       if (REVENUE_BOOKING_STATUSES.includes(b.status) && (isVerified || isRefunded)) {
         m.fees += Number(b.quoted_rate || 0);
       }
 
-      // Deposit pending refund: CONFIRMED booking with VERIFIED payment only.
       if (b.status === 'confirmed' && isVerified) {
         m.depositPending += Number(b.quoted_deposit || 0);
       }
 
-      // Refund: refunded payments.
       if (isRefunded) {
         m.refunds += Number(b.quoted_deposit || 0);
       }
 
-      // Deposits collected: pending + refunds.
       if ((b.status === 'confirmed' && isVerified) || isRefunded) {
         m.depositsCollected += Number(b.quoted_deposit || 0);
       }
@@ -518,7 +564,7 @@ export default function MPPReportView() {
 
       <main className="flex-1 min-w-0 overflow-y-auto">
         <div className="p-4 md:p-10">
-          {/* Back button */}
+          {/* Back button (outside PDF) */}
           <button
             type="button"
             onClick={() => navigate('/mpp-dashboard/reports')}
@@ -530,6 +576,7 @@ export default function MPPReportView() {
             Back to Reports &amp; Analytics
           </button>
 
+          {/* Visible page header (NOT exported) */}
           <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-6">
             <div>
               <h1 className="text-2xl md:text-[28px] font-bold text-[#1F1A1C]">
@@ -539,346 +586,406 @@ export default function MPPReportView() {
                 Charts and detailed tables — {filterLabel}
               </p>
             </div>
-            <button
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-2 h-10 px-5 rounded-lg bg-[#7A1F3D] text-white text-sm font-semibold hover:bg-[#651830] cursor-pointer shadow-sm transition-colors"
-            >
-              Export PDF
-            </button>
+            <div className="flex items-center gap-2">
+              <Link
+                to="/mpp-dashboard/reports"
+                className="inline-flex items-center gap-2 h-10 px-5 rounded-lg border border-[#7A1F3D] bg-white text-[#7A1F3D] text-sm font-semibold hover:bg-[#FAF3F6] cursor-pointer transition-colors"
+              >
+                ← Back
+              </Link>
+              <button
+                onClick={handleExportPDF}
+                className="inline-flex items-center gap-2 h-10 px-5 rounded-lg bg-[#7A1F3D] text-white text-sm font-semibold hover:bg-[#651830] cursor-pointer shadow-sm transition-colors"
+              >
+                Export PDF
+              </button>
+            </div>
           </div>
 
-          {/* Month + Year pickers */}
-          <div className="rounded-xl border border-[#E3DEE0] bg-white p-4 mb-6">
-            <div className="flex flex-wrap items-end gap-4">
-              <div className="min-w-[160px]">
-                <label className="block text-[10px] font-semibold text-[#6B6468] uppercase tracking-wider mb-1.5">
-                  Month
-                </label>
-                <select
-                  value={selectedMonth}
-                  onChange={(e) => setSelectedMonth(e.target.value)}
-                  className="w-full h-9 px-3 rounded-lg border border-[#E3DEE0] bg-white text-[13px] text-[#1F1A1C] outline-none focus:border-[#7A1F3D] cursor-pointer"
-                >
-                  <option value="all">All months</option>
-                  {MONTH_NAMES.map((name, idx) => (
-                    <option key={idx + 1} value={idx + 1}>{name}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="min-w-[160px]">
-                <label className="block text-[10px] font-semibold text-[#6B6468] uppercase tracking-wider mb-1.5">
-                  Year
-                </label>
-                <select
-                  value={selectedYear}
-                  onChange={(e) => setSelectedYear(e.target.value)}
-                  className="w-full h-9 px-3 rounded-lg border border-[#E3DEE0] bg-white text-[13px] text-[#1F1A1C] outline-none focus:border-[#7A1F3D] cursor-pointer"
-                >
-                  <option value="all">All years</option>
-                  {yearOptions.map((y) => (
-                    <option key={y} value={y}>{y}</option>
-                  ))}
-                </select>
-              </div>
-
-              {hasMonthYearFilter && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedMonth('all');
-                    setSelectedYear('all');
-                  }}
-                  className="h-9 px-4 rounded-lg border border-[#E3DEE0] bg-white text-[12px] font-semibold text-[#7A1F3D] hover:bg-[#FAF3F6] cursor-pointer transition-colors"
-                >
-                  View all
-                </button>
-              )}
-
-              <p className="text-[11px] text-[#6B6468] ml-auto">
-                Showing <strong className="text-[#1F1A1C]">{scopedBookings.length}</strong> of{' '}
-                <strong className="text-[#1F1A1C]">{bookings.length}</strong> bookings
+          {/* Export area */}
+          <div ref={reportRef} className="report-export-root">
+            {/* PDF-only metadata (hidden on screen, shown during capture) */}
+            <div className="pdf-only mb-4 border-b border-[#E3DEE0] pb-3">
+              <h2 className="text-lg font-bold text-[#1F1A1C]">Detailed Reports</h2>
+              <p className="text-xs text-[#6B6468]">
+                Period: {filterLabel} · Exported: {new Date().toLocaleDateString('en-MY')}
               </p>
             </div>
-          </div>
 
-          {loading && (
-            <div className="rounded-xl border border-[#E3DEE0] bg-white p-10 text-center">
-              <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-[#7A1F3D] border-t-transparent" />
-              <p className="mt-3 text-sm text-[#6B6468]">Loading reports…</p>
-            </div>
-          )}
-
-          {!loading && error && (
-            <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-red-700">
-              <p className="text-sm font-semibold">Error loading reports</p>
-              <p className="mt-1 text-xs">{error}</p>
-            </div>
-          )}
-
-          {!loading && !error && (
-            <>
-              {/* Tabs */}
-              <div className="mb-6 flex flex-wrap gap-2">
-                {TABS.map((t) => (
-                  <button
-                    key={t.key}
-                    onClick={() => setActiveTab(t.key)}
-                    className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
-                      activeTab === t.key
-                        ? 'bg-[#7A1F3D] text-white shadow-sm'
-                        : 'bg-white border border-[#E3DEE0] text-[#6B6468] hover:bg-[#FAF3F6]'
-                    }`}
+            {/* Month + Year pickers */}
+            <div className="rounded-xl border border-[#E3DEE0] bg-white p-4 mb-6">
+              <div className="flex flex-wrap items-end gap-4">
+                <div className="min-w-[160px]">
+                  <label className="block text-[10px] font-semibold text-[#6B6468] uppercase tracking-wider mb-1.5">
+                    Month
+                  </label>
+                  <select
+                    value={selectedMonth}
+                    onChange={(e) => setSelectedMonth(e.target.value)}
+                    className="w-full h-9 px-3 rounded-lg border border-[#E3DEE0] bg-white text-[13px] text-[#1F1A1C] outline-none focus:border-[#7A1F3D] cursor-pointer"
                   >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
+                    <option value="all">All months</option>
+                    {MONTH_NAMES.map((name, idx) => (
+                      <option key={idx + 1} value={idx + 1}>{name}</option>
+                    ))}
+                  </select>
+                </div>
 
-              {/* TAB 1 — Booking Status */}
-              {activeTab === 'status' && (
-                <>
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+                <div className="min-w-[160px]">
+                  <label className="block text-[10px] font-semibold text-[#6B6468] uppercase tracking-wider mb-1.5">
+                    Year
+                  </label>
+                  <select
+                    value={selectedYear}
+                    onChange={(e) => setSelectedYear(e.target.value)}
+                    className="w-full h-9 px-3 rounded-lg border border-[#E3DEE0] bg-white text-[13px] text-[#1F1A1C] outline-none focus:border-[#7A1F3D] cursor-pointer"
+                  >
+                    <option value="all">All years</option>
+                    {yearOptions.map((y) => (
+                      <option key={y} value={y}>{y}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {hasMonthYearFilter && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedMonth('all');
+                      setSelectedYear('all');
+                    }}
+                    className="h-9 px-4 rounded-lg border border-[#E3DEE0] bg-white text-[12px] font-semibold text-[#7A1F3D] hover:bg-[#FAF3F6] cursor-pointer transition-colors"
+                  >
+                    View all
+                  </button>
+                )}
+
+                <p className="text-[11px] text-[#6B6468] ml-auto">
+                  Showing <strong className="text-[#1F1A1C]">{scopedBookings.length}</strong> of{' '}
+                  <strong className="text-[#1F1A1C]">{bookings.length}</strong> bookings
+                </p>
+              </div>
+            </div>
+
+            {loading && (
+              <div className="rounded-xl border border-[#E3DEE0] bg-white p-10 text-center">
+                <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-[#7A1F3D] border-t-transparent" />
+                <p className="mt-3 text-sm text-[#6B6468]">Loading reports…</p>
+              </div>
+            )}
+
+            {!loading && error && (
+              <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-red-700">
+                <p className="text-sm font-semibold">Error loading reports</p>
+                <p className="mt-1 text-xs">{error}</p>
+              </div>
+            )}
+
+            {!loading && !error && (
+              <>
+                {/* Tabs */}
+                <div className="mb-6 flex flex-wrap gap-2">
+                  {TABS.map((t) => (
+                    <button
+                      key={t.key}
+                      onClick={() => setActiveTab(t.key)}
+                      className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors cursor-pointer ${
+                        activeTab === t.key
+                          ? 'bg-[#7A1F3D] text-white shadow-sm'
+                          : 'bg-white border border-[#E3DEE0] text-[#6B6468] hover:bg-[#FAF3F6]'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* TAB 1 — Booking Status */}
+                {activeTab === 'status' && (
+                  <>
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+                      <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
+                        <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
+                          <h2 className="text-sm font-bold text-[#1F1A1C]">Booking status distribution</h2>
+                          <p className="text-xs text-[#6B6468] mt-0.5">Share of bookings by status</p>
+                        </header>
+                        <div className="p-5" style={{ height: 340 }}>
+                          {statusDonutData.labels.length === 0 ? (
+                            <div className="flex items-center justify-center h-full text-xs text-[#6B6468]">
+                              No data for the selected period.
+                            </div>
+                          ) : (
+                            <Doughnut data={statusDonutData} options={donutOptions} />
+                          )}
+                        </div>
+                      </section>
+
+                      <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
+                        <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
+                          <h2 className="text-sm font-bold text-[#1F1A1C]">Bookings per month</h2>
+                          <p className="text-xs text-[#6B6468] mt-0.5">{trendYear} — full year trend</p>
+                        </header>
+                        <div className="p-5" style={{ height: 340 }}>
+                          <Bar data={monthlyTrend} options={barOptions} />
+                        </div>
+                      </section>
+                    </div>
+
                     <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
                       <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
-                        <h2 className="text-sm font-bold text-[#1F1A1C]">Booking status distribution</h2>
-                        <p className="text-xs text-[#6B6468] mt-0.5">Share of bookings by status</p>
+                        <h2 className="text-sm font-bold text-[#1F1A1C]">Booking status report</h2>
+                        <p className="text-xs text-[#6B6468] mt-0.5">Breakdown of bookings by status</p>
                       </header>
-                      <div className="p-5" style={{ height: 340 }}>
-                        {statusDonutData.labels.length === 0 ? (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-sm">
+                          <thead>
+                            <tr className="border-b border-[#E3DEE0] bg-[#FAF9FA]">
+                              <th className="px-6 py-3 text-left text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">Status</th>
+                              <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">Count</th>
+                              <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">% of total</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {statusBreakdown.map((s) => (
+                              <tr key={s.key} className="border-b border-[#E3DEE0] last:border-b-0">
+                                <td className="px-6 py-3">
+                                  <span className="inline-flex items-center gap-2 text-[#1F1A1C] font-medium">
+                                    <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: s.color }} />
+                                    {s.label}
+                                  </span>
+                                </td>
+                                <td className="px-6 py-3 text-right text-[#1F1A1C] tabular-nums">{s.count}</td>
+                                <td className="px-6 py-3 text-right text-[#1F1A1C] tabular-nums">{s.pct.toFixed(1)}%</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                          <tfoot>
+                            <tr className="border-t-2 border-[#7A1F3D]/30 bg-[#FAF3F6]">
+                              <td className="px-6 py-4 text-sm font-bold text-[#7A1F3D]">Total</td>
+                              <td className="px-6 py-4 text-right text-sm font-bold text-[#7A1F3D] tabular-nums">{statusTotals.count}</td>
+                              <td className="px-6 py-4 text-right text-sm font-bold text-[#7A1F3D] tabular-nums">100.0%</td>
+                            </tr>
+                          </tfoot>
+                        </table>
+                      </div>
+                    </section>
+                  </>
+                )}
+
+                {/* TAB 2 — Venue Usage */}
+                {activeTab === 'venue' && (
+                  <>
+                    <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden mb-6">
+                      <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
+                        <h2 className="text-sm font-bold text-[#1F1A1C]">Bookings per venue</h2>
+                        <p className="text-xs text-[#6B6468] mt-0.5">Top venues by booking count</p>
+                      </header>
+                      <div className="p-5" style={{ height: 380 }}>
+                        {venueBreakdown.length === 0 ? (
                           <div className="flex items-center justify-center h-full text-xs text-[#6B6468]">
                             No data for the selected period.
                           </div>
                         ) : (
-                          <Doughnut data={statusDonutData} options={donutOptions} />
+                          <Bar data={venueChartData} options={venueChartOptions} />
                         )}
                       </div>
                     </section>
 
                     <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
                       <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
-                        <h2 className="text-sm font-bold text-[#1F1A1C]">Bookings per month</h2>
-                        <p className="text-xs text-[#6B6468] mt-0.5">{trendYear} — full year trend</p>
+                        <h2 className="text-sm font-bold text-[#1F1A1C]">Venue usage report</h2>
+                        <p className="text-xs text-[#6B6468] mt-0.5">Detailed usage and revenue by venue</p>
                       </header>
-                      <div className="p-5" style={{ height: 340 }}>
-                        <Bar data={monthlyTrend} options={barOptions} />
+                      <div className="overflow-x-auto">
+                        <table className="w-full min-w-[820px] text-sm">
+                          <thead>
+                            <tr className="border-b border-[#E3DEE0] bg-[#FAF9FA]">
+                              <th className="px-6 py-3 text-left text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider min-w-[220px]">
+                                Venue
+                              </th>
+                              <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider whitespace-nowrap">
+                                Bookings
+                              </th>
+                              <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider whitespace-nowrap pr-8">
+                                Confirmed
+                              </th>
+                              <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider pl-8 whitespace-nowrap min-w-[140px]">
+                                Revenue
+                              </th>
+                              <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider whitespace-nowrap">
+                                Deposit pending refund
+                              </th>
+                              <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider whitespace-nowrap">
+                                % of total
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {venueBreakdown.length === 0 ? (
+                              <tr>
+                                <td colSpan={6} className="px-6 py-8 text-center text-xs text-[#6B6468]">
+                                  No venue bookings in this selection.
+                                </td>
+                              </tr>
+                            ) : (
+                              venueBreakdown.map((v) => (
+                                <tr key={v.venue_name} className="border-b border-[#E3DEE0] last:border-b-0">
+                                  <td className="px-6 py-3 text-[#1F1A1C] font-medium">{v.venue_name}</td>
+                                  <td className="px-6 py-3 text-right text-[#1F1A1C] tabular-nums">{v.bookings}</td>
+                                  <td className="px-6 py-3 text-right text-[#1F1A1C] tabular-nums pr-8">{v.confirmed}</td>
+                                  <td className="px-6 py-3 text-right font-semibold text-[#7A1F3D] whitespace-nowrap tabular-nums pl-8">
+                                    {fmtMoney(v.revenue)}
+                                  </td>
+                                  <td className="px-6 py-3 text-right font-semibold text-[#8A6D00] whitespace-nowrap tabular-nums">
+                                    {fmtMoney(v.depositPending)}
+                                  </td>
+                                  <td className="px-6 py-3 text-right text-[#1F1A1C] tabular-nums">{v.pct.toFixed(1)}%</td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
                       </div>
                     </section>
-                  </div>
+                  </>
+                )}
 
-                  <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
-                    <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
-                      <h2 className="text-sm font-bold text-[#1F1A1C]">Booking status report</h2>
-                      <p className="text-xs text-[#6B6468] mt-0.5">Breakdown of bookings by status</p>
-                    </header>
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-sm">
-                        <thead>
-                          <tr className="border-b border-[#E3DEE0] bg-[#FAF9FA]">
-                            <th className="px-6 py-3 text-left text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">Status</th>
-                            <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">Count</th>
-                            <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">% of total</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {statusBreakdown.map((s) => (
-                            <tr key={s.key} className="border-b border-[#E3DEE0] last:border-b-0">
-                              <td className="px-6 py-3">
-                                <span className="inline-flex items-center gap-2 text-[#1F1A1C] font-medium">
-                                  <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ backgroundColor: s.color }} />
-                                  {s.label}
-                                </span>
-                              </td>
-                              <td className="px-6 py-3 text-right text-[#1F1A1C] tabular-nums">{s.count}</td>
-                              <td className="px-6 py-3 text-right text-[#1F1A1C] tabular-nums">{s.pct.toFixed(1)}%</td>
+                {/* TAB 3 — Financial */}
+                {activeTab === 'financial' && (
+                  <>
+                    <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden mb-6">
+                      <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
+                        <h2 className="text-sm font-bold text-[#1F1A1C]">Financial trends</h2>
+                        <p className="text-xs text-[#6B6468] mt-0.5">Booking fees, deposits pending refund and refunds per month — {trendYear}</p>
+                      </header>
+                      <div className="p-5" style={{ height: 380 }}>
+                        <Line data={financialLineData} options={lineOptions} />
+                      </div>
+                    </section>
+
+                    <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
+                      <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
+                        <h2 className="text-sm font-bold text-[#1F1A1C]">Financial report</h2>
+                        <p className="text-xs text-[#6B6468] mt-0.5">Monthly financial summary</p>
+                      </header>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-sm">
+                          <thead>
+                            <tr className="border-b border-[#E3DEE0] bg-[#FAF9FA]">
+                              <th className="px-6 py-3 text-left text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider min-w-[130px]">
+                                Month
+                              </th>
+                              <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider min-w-[150px]">
+                                Booking fees
+                              </th>
+                              <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider min-w-[170px]">
+                                Deposits collected
+                              </th>
+                              <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider min-w-[200px]">
+                                Deposit pending refund
+                              </th>
+                              <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider min-w-[130px]">
+                                Refunds
+                              </th>
                             </tr>
-                          ))}
-                        </tbody>
-                        <tfoot>
-                          <tr className="border-t-2 border-[#7A1F3D]/30 bg-[#FAF3F6]">
-                            <td className="px-6 py-4 text-sm font-bold text-[#7A1F3D]">Total</td>
-                            <td className="px-6 py-4 text-right text-sm font-bold text-[#7A1F3D] tabular-nums">{statusTotals.count}</td>
-                            <td className="px-6 py-4 text-right text-sm font-bold text-[#7A1F3D] tabular-nums">100.0%</td>
-                          </tr>
-                        </tfoot>
-                      </table>
-                    </div>
-                  </section>
-                </>
-              )}
-
-              {/* TAB 2 — Venue Usage */}
-              {activeTab === 'venue' && (
-                <>
-                  <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden mb-6">
-                    <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
-                      <h2 className="text-sm font-bold text-[#1F1A1C]">Bookings per venue</h2>
-                      <p className="text-xs text-[#6B6468] mt-0.5">Top venues by booking count</p>
-                    </header>
-                    <div className="p-5" style={{ height: 380 }}>
-                      {venueBreakdown.length === 0 ? (
-                        <div className="flex items-center justify-center h-full text-xs text-[#6B6468]">
-                          No data for the selected period.
-                        </div>
-                      ) : (
-                        <Bar data={venueChartData} options={venueChartOptions} />
-                      )}
-                    </div>
-                  </section>
-
-                  <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
-                    <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
-                      <h2 className="text-sm font-bold text-[#1F1A1C]">Venue usage report</h2>
-                      <p className="text-xs text-[#6B6468] mt-0.5">Detailed usage and revenue by venue</p>
-                    </header>
-                    <div className="overflow-x-auto">
-                      <table className="w-full min-w-[820px] text-sm">
-                        <thead>
-                          <tr className="border-b border-[#E3DEE0] bg-[#FAF9FA]">
-                            <th className="px-6 py-3 text-left text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider min-w-[220px]">
-                              Venue
-                            </th>
-                            <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider whitespace-nowrap">
-                              Bookings
-                            </th>
-                            <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider whitespace-nowrap pr-8">
-                              Confirmed
-                            </th>
-                            <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider pl-8 whitespace-nowrap min-w-[140px]">
-                              Revenue
-                            </th>
-                            <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider whitespace-nowrap">
-                              Deposit pending refund
-                            </th>
-                            <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider whitespace-nowrap">
-                              % of total
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {venueBreakdown.length === 0 ? (
-                            <tr>
-                              <td colSpan={6} className="px-6 py-8 text-center text-xs text-[#6B6468]">
-                                No venue bookings in this selection.
+                          </thead>
+                          <tbody>
+                            {financialByMonth.map((m) => {
+                              const isEmpty =
+                                m.fees === 0 &&
+                                m.depositsCollected === 0 &&
+                                m.depositPending === 0 &&
+                                m.refunds === 0;
+                              return (
+                                <tr
+                                  key={m.monthIndex}
+                                  className={`border-b border-[#E3DEE0] last:border-b-0 ${isEmpty ? 'opacity-50' : ''}`}
+                                >
+                                  <td className="px-6 py-3 text-[#1F1A1C] font-medium">{m.label}</td>
+                                  <td className="px-6 py-3 text-right font-semibold text-[#7A1F3D] whitespace-nowrap tabular-nums">
+                                    {fmtMoney(m.fees)}
+                                  </td>
+                                  <td className="px-6 py-3 text-right text-[#1F1A1C] whitespace-nowrap tabular-nums">
+                                    {fmtMoney(m.depositsCollected)}
+                                  </td>
+                                  <td className="px-6 py-3 text-right font-semibold text-[#8A6D00] whitespace-nowrap tabular-nums">
+                                    {fmtMoney(m.depositPending)}
+                                  </td>
+                                  <td className="px-6 py-3 text-right text-[#A12632] whitespace-nowrap tabular-nums">
+                                    {fmtMoney(m.refunds)}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                          <tfoot>
+                            <tr className="border-t-2 border-[#7A1F3D]/30 bg-[#FAF3F6]">
+                              <td className="px-6 py-4 text-sm font-bold text-[#7A1F3D]">Total</td>
+                              <td className="px-6 py-4 text-right text-sm font-bold text-[#7A1F3D] whitespace-nowrap tabular-nums">
+                                {fmtMoney(financialTotals.fees)}
+                              </td>
+                              <td className="px-6 py-4 text-right text-sm font-bold text-[#7A1F3D] whitespace-nowrap tabular-nums">
+                                {fmtMoney(financialTotals.depositsCollected)}
+                              </td>
+                              <td className="px-6 py-4 text-right text-sm font-bold text-[#8A6D00] whitespace-nowrap tabular-nums">
+                                {fmtMoney(financialTotals.depositPending)}
+                              </td>
+                              <td className="px-6 py-4 text-right text-sm font-bold text-[#A12632] whitespace-nowrap tabular-nums">
+                                {fmtMoney(financialTotals.refunds)}
                               </td>
                             </tr>
-                          ) : (
-                            venueBreakdown.map((v) => (
-                              <tr key={v.venue_name} className="border-b border-[#E3DEE0] last:border-b-0">
-                                <td className="px-6 py-3 text-[#1F1A1C] font-medium">{v.venue_name}</td>
-                                <td className="px-6 py-3 text-right text-[#1F1A1C] tabular-nums">{v.bookings}</td>
-                                <td className="px-6 py-3 text-right text-[#1F1A1C] tabular-nums pr-8">{v.confirmed}</td>
-                                <td className="px-6 py-3 text-right font-semibold text-[#7A1F3D] whitespace-nowrap tabular-nums pl-8">
-                                  {fmtMoney(v.revenue)}
-                                </td>
-                                <td className="px-6 py-3 text-right font-semibold text-[#8A6D00] whitespace-nowrap tabular-nums">
-                                  {fmtMoney(v.depositPending)}
-                                </td>
-                                <td className="px-6 py-3 text-right text-[#1F1A1C] tabular-nums">{v.pct.toFixed(1)}%</td>
-                              </tr>
-                            ))
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </section>
-                </>
-              )}
-
-              {/* TAB 3 — Financial */}
-              {activeTab === 'financial' && (
-                <>
-                  <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden mb-6">
-                    <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
-                      <h2 className="text-sm font-bold text-[#1F1A1C]">Financial trends</h2>
-                      <p className="text-xs text-[#6B6468] mt-0.5">Booking fees, deposits pending refund and refunds per month — {trendYear}</p>
-                    </header>
-                    <div className="p-5" style={{ height: 380 }}>
-                      <Line data={financialLineData} options={lineOptions} />
-                    </div>
-                  </section>
-
-                  <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
-                    <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
-                      <h2 className="text-sm font-bold text-[#1F1A1C]">Financial report</h2>
-                      <p className="text-xs text-[#6B6468] mt-0.5">Monthly financial summary</p>
-                    </header>
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-sm">
-                        <thead>
-                          <tr className="border-b border-[#E3DEE0] bg-[#FAF9FA]">
-                            <th className="px-6 py-3 text-left text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider min-w-[130px]">
-                              Month
-                            </th>
-                            <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider min-w-[150px]">
-                              Booking fees
-                            </th>
-                            <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider min-w-[170px]">
-                              Deposits collected
-                            </th>
-                            <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider min-w-[200px]">
-                              Deposit pending refund
-                            </th>
-                            <th className="px-6 py-3 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider min-w-[130px]">
-                              Refunds
-                            </th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {financialByMonth.map((m) => {
-                            const isEmpty =
-                              m.fees === 0 &&
-                              m.depositsCollected === 0 &&
-                              m.depositPending === 0 &&
-                              m.refunds === 0;
-                            return (
-                              <tr
-                                key={m.monthIndex}
-                                className={`border-b border-[#E3DEE0] last:border-b-0 ${isEmpty ? 'opacity-50' : ''}`}
-                              >
-                                <td className="px-6 py-3 text-[#1F1A1C] font-medium">{m.label}</td>
-                                <td className="px-6 py-3 text-right font-semibold text-[#7A1F3D] whitespace-nowrap tabular-nums">
-                                  {fmtMoney(m.fees)}
-                                </td>
-                                <td className="px-6 py-3 text-right text-[#1F1A1C] whitespace-nowrap tabular-nums">
-                                  {fmtMoney(m.depositsCollected)}
-                                </td>
-                                <td className="px-6 py-3 text-right font-semibold text-[#8A6D00] whitespace-nowrap tabular-nums">
-                                  {fmtMoney(m.depositPending)}
-                                </td>
-                                <td className="px-6 py-3 text-right text-[#A12632] whitespace-nowrap tabular-nums">
-                                  {fmtMoney(m.refunds)}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                        <tfoot>
-                          <tr className="border-t-2 border-[#7A1F3D]/30 bg-[#FAF3F6]">
-                            <td className="px-6 py-4 text-sm font-bold text-[#7A1F3D]">Total</td>
-                            <td className="px-6 py-4 text-right text-sm font-bold text-[#7A1F3D] whitespace-nowrap tabular-nums">
-                              {fmtMoney(financialTotals.fees)}
-                            </td>
-                            <td className="px-6 py-4 text-right text-sm font-bold text-[#7A1F3D] whitespace-nowrap tabular-nums">
-                              {fmtMoney(financialTotals.depositsCollected)}
-                            </td>
-                            <td className="px-6 py-4 text-right text-sm font-bold text-[#8A6D00] whitespace-nowrap tabular-nums">
-                              {fmtMoney(financialTotals.depositPending)}
-                            </td>
-                            <td className="px-6 py-4 text-right text-sm font-bold text-[#A12632] whitespace-nowrap tabular-nums">
-                              {fmtMoney(financialTotals.refunds)}
-                            </td>
-                          </tr>
-                        </tfoot>
-                      </table>
-                    </div>
-                  </section>
-                </>
-              )}
-            </>
-          )}
+                          </tfoot>
+                        </table>
+                      </div>
+                    </section>
+                  </>
+                )}
+              </>
+            )}
+          </div>
         </div>
       </main>
+
+      {/* PDF Preview Modal */}
+      {previewCanvas && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-4xl rounded-2xl bg-white shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between border-b border-[#E3DEE0] p-4">
+              <h2 className="text-lg font-bold text-[#1F1A1C]">PDF Preview</h2>
+              <button
+                onClick={() => setPreviewCanvas(null)}
+                className="rounded-full p-1 text-[#6B6468] hover:bg-gray-100 hover:text-[#A12632] cursor-pointer"
+                aria-label="Close"
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                  <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
+              </button>
+            </div>
+            <div className="max-h-[70vh] overflow-auto p-4 bg-[#F6F4F5]">
+              <img
+                src={previewCanvas.toDataURL('image/jpeg', 0.95)}
+                alt="PDF preview"
+                className="w-full rounded shadow"
+              />
+            </div>
+            <div className="flex justify-end gap-3 border-t border-[#E3DEE0] bg-white p-4">
+              <button
+                onClick={() => setPreviewCanvas(null)}
+                className="rounded-lg border border-[#E3DEE0] bg-white px-5 py-2 text-sm font-semibold text-[#1F1A1C] hover:bg-gray-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={downloadFromPreview}
+                className="rounded-lg bg-[#7A1F3D] px-5 py-2 text-sm font-semibold text-white hover:bg-[#651830] cursor-pointer"
+              >
+                Download PDF
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <ProfileModal
         isOpen={isProfileOpen}

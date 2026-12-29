@@ -1,28 +1,24 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import html2canvas from 'html2canvas-pro';
+import jsPDF from 'jspdf';
 import { supabase } from '../supabaseClient';
 import MPPSidebar from '../components/MPPSidebar';
 import ProfileModal from '../components/ProfileModal';
 import { Link } from 'react-router-dom';
 
-// ── Canonical financial model ──────────────────────────────────────
-// Total payment      = quoted_rate + quoted_deposit
-// Revenue            = quoted_rate for bookings that were paid
-//                      (booking status confirmed OR refunded; payment verified OR refunded)
-//                      — rate is non-refundable, so refunding a deposit must not drop it
-// Deposit pending    = quoted_deposit for CONFIRMED bookings with VERIFIED payment only
-// Refund             = quoted_deposit for REFUNDED payments
-// Deposit collected  = deposit pending + refund
-// ───────────────────────────────────────────────────────────────────
-
 const REVENUE_BOOKING_STATUSES = ['confirmed', 'refunded'];
 
 export default function MPPReportAnalytics() {
+  const reportRef = useRef(null);
+
   const [bookings, setBookings] = useState([]);
   const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+  const [previewCanvas, setPreviewCanvas] = useState(null);
 
   const [filterPeriod, setFilterPeriod] = useState('all');
   const [filterVenue, setFilterVenue] = useState('all');
@@ -157,12 +153,10 @@ export default function MPPReportAnalytics() {
 
       const { verifiedIds, paidIds } = makePaymentStatusLookup(monthBookings);
 
-      // Revenue: confirmed OR refunded booking, paid (verified or refunded).
       const revenue = monthBookings
         .filter((b) => REVENUE_BOOKING_STATUSES.includes(b.status) && paidIds.has(b.booking_id))
         .reduce((sum, b) => sum + Number(b.quoted_rate || 0), 0);
 
-      // Deposit pending refund: CONFIRMED booking with VERIFIED payment only.
       const depositHeld = monthBookings
         .filter((b) => b.status === 'confirmed' && verifiedIds.has(b.booking_id))
         .reduce((sum, b) => sum + Number(b.quoted_deposit || 0), 0);
@@ -227,22 +221,18 @@ export default function MPPReportAnalytics() {
     const scopedBookings = periodFilteredBookings;
     const { verifiedIds, refundedIds, paidIds } = makePaymentStatusLookup(scopedBookings);
 
-    // Revenue: confirmed OR refunded booking, paid (verified or refunded).
     const bookingFees = scopedBookings
       .filter((b) => REVENUE_BOOKING_STATUSES.includes(b.status) && paidIds.has(b.booking_id))
       .reduce((s, b) => s + Number(b.quoted_rate || 0), 0);
 
-    // Deposit pending refund: CONFIRMED booking + VERIFIED payment only.
     const depositsNotRefunded = scopedBookings
       .filter((b) => b.status === 'confirmed' && verifiedIds.has(b.booking_id))
       .reduce((s, b) => s + Number(b.quoted_deposit || 0), 0);
 
-    // Refunds: refunded payments.
     const refunds = scopedBookings
       .filter((b) => refundedIds.has(b.booking_id))
       .reduce((s, b) => s + Number(b.quoted_deposit || 0), 0);
 
-    // Deposits collected: pending refund + refunds.
     const depositsCollected = depositsNotRefunded + refunds;
 
     const mostBooked = venueUsage[0]?.venue_name || '—';
@@ -255,6 +245,61 @@ export default function MPPReportAnalytics() {
       maximumFractionDigits: 2,
     })}`;
 
+  // ── PDF capture (opens preview) ──────────────────────────────────
+  const handleExportPDF = async () => {
+    const el = reportRef.current;
+    if (!el) return;
+
+    try {
+      el.classList.add('exporting');
+      await new Promise((r) => setTimeout(r, 200));
+
+      const canvas = await html2canvas(el, {
+        scale: 1.5,
+        useCORS: true,
+        backgroundColor: '#ffffff',
+        scrollY: 0,
+        scrollX: 0,
+      });
+
+      setPreviewCanvas(canvas);
+    } catch (err) {
+      console.error('PDF export failed:', err);
+      alert('Failed to export PDF: ' + (err?.message || err));
+    } finally {
+      el.classList.remove('exporting');
+    }
+  };
+
+  // ── Download from preview canvas ─────────────────────────────────
+  const downloadFromPreview = () => {
+    if (!previewCanvas) return;
+
+    const imgData = previewCanvas.toDataURL('image/jpeg', 0.95);
+    const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+    const pageW = pdf.internal.pageSize.getWidth();
+    const pageH = pdf.internal.pageSize.getHeight();
+    const margin = 10;
+    const imgW = pageW - margin * 2;
+    const imgH = (previewCanvas.height * imgW) / previewCanvas.width;
+
+    let heightLeft = imgH;
+    let position = margin;
+
+    pdf.addImage(imgData, 'JPEG', margin, position, imgW, imgH);
+    heightLeft -= pageH - margin * 2;
+
+    while (heightLeft > 0) {
+      position = heightLeft - imgH + margin;
+      pdf.addPage();
+      pdf.addImage(imgData, 'JPEG', margin, position, imgW, imgH);
+      heightLeft -= pageH - margin * 2;
+    }
+
+    pdf.save(`reports-analytics-${new Date().toISOString().slice(0, 10)}.pdf`);
+    setPreviewCanvas(null);
+  };
+
   return (
     <div className="flex h-screen bg-[#F6F4F5] overflow-hidden relative">
       <MPPSidebar
@@ -265,7 +310,7 @@ export default function MPPReportAnalytics() {
 
       <main className="flex-1 min-w-0 overflow-y-auto">
         <div className="p-4 md:p-10">
-          {/* Header */}
+          {/* Visible page header */}
           <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-6">
             <div>
               <h1 className="text-2xl md:text-[28px] font-bold text-[#1F1A1C]">
@@ -283,7 +328,7 @@ export default function MPPReportAnalytics() {
                 View detailed reports →
               </Link>
               <button
-                onClick={() => window.print()}
+                onClick={handleExportPDF}
                 className="inline-flex items-center gap-2 h-10 px-5 rounded-lg bg-[#7A1F3D] text-white text-sm font-semibold hover:bg-[#651830] cursor-pointer shadow-sm transition-colors"
               >
                 Export PDF
@@ -291,334 +336,386 @@ export default function MPPReportAnalytics() {
             </div>
           </div>
 
-          {/* Filter bar */}
-          <div className="rounded-xl border border-[#E3DEE0] bg-white p-4 mb-6">
-            <div className="flex flex-wrap items-end gap-4">
-              <div className="flex-1 min-w-[140px]">
-                <label className="block text-[10px] font-semibold text-[#6B6468] uppercase tracking-wider mb-1.5">
-                  Period
-                </label>
-                <select
-                  value={filterPeriod}
-                  onChange={(e) => setFilterPeriod(e.target.value)}
-                  className="w-full h-9 px-3 rounded-lg border border-[#E3DEE0] bg-white text-[13px] text-[#1F1A1C] outline-none focus:border-[#7A1F3D] cursor-pointer"
-                >
-                  <option value="all">All time</option>
-                  <option value="month">This month</option>
-                  <option value="3months">Last 3 months</option>
-                  <option value="year">This year</option>
-                </select>
-              </div>
-              <div className="flex-1 min-w-[140px]">
-                <label className="block text-[10px] font-semibold text-[#6B6468] uppercase tracking-wider mb-1.5">
-                  Venue
-                </label>
-                <select
-                  value={filterVenue}
-                  onChange={(e) => setFilterVenue(e.target.value)}
-                  className="w-full h-9 px-3 rounded-lg border border-[#E3DEE0] bg-white text-[13px] text-[#1F1A1C] outline-none focus:border-[#7A1F3D] cursor-pointer"
-                >
-                  <option value="all">All venues</option>
-                  {uniqueVenues.map((v) => (
-                    <option key={v} value={v}>{v}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex-1 min-w-[140px]">
-                <label className="block text-[10px] font-semibold text-[#6B6468] uppercase tracking-wider mb-1.5">
-                  User type
-                </label>
-                <select
-                  value={filterUserType}
-                  onChange={(e) => setFilterUserType(e.target.value)}
-                  className="w-full h-9 px-3 rounded-lg border border-[#E3DEE0] bg-white text-[13px] text-[#1F1A1C] outline-none focus:border-[#7A1F3D] cursor-pointer"
-                >
-                  <option value="all">All users</option>
-                  <option value="student">Students</option>
-                  <option value="club_representative">Clubs</option>
-                </select>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setFilterPeriod('all');
-                  setFilterVenue('all');
-                  setFilterUserType('all');
-                }}
-                disabled={!hasActiveFilters}
-                className="h-9 px-4 rounded-lg border border-[#E3DEE0] bg-white text-[12px] font-semibold text-[#7A1F3D] hover:bg-[#FAF3F6] cursor-pointer disabled:text-[#6B6468] disabled:cursor-not-allowed disabled:hover:bg-white transition-colors"
-              >
-                Reset
-              </button>
-            </div>
-            {hasActiveFilters && (
-              <p className="mt-3 pt-3 border-t border-[#E3DEE0] text-[11px] text-[#6B6468]">
-                Showing <strong className="text-[#1F1A1C]">{periodFilteredBookings.length}</strong> of{' '}
-                <strong className="text-[#1F1A1C]">{bookings.length}</strong> bookings
+          {/* Export area */}
+          <div ref={reportRef} className="report-export-root">
+            {/* PDF-only metadata (hidden on screen, shown during capture) */}
+            <div className="pdf-only mb-4 border-b border-[#E3DEE0] pb-3">
+              <h2 className="text-lg font-bold text-[#1F1A1C]">Reports &amp; Analytics</h2>
+              <p className="text-xs text-[#6B6468]">
+                Period: {filterPeriod} · Venue: {filterVenue} · User type: {filterUserType}
+                {' '}· Exported: {new Date().toLocaleDateString('en-MY')}
               </p>
+            </div>
+
+            {/* Filter bar */}
+            <div className="rounded-xl border border-[#E3DEE0] bg-white p-4 mb-6">
+              <div className="flex flex-wrap items-end gap-4">
+                <div className="flex-1 min-w-[140px]">
+                  <label className="block text-[10px] font-semibold text-[#6B6468] uppercase tracking-wider mb-1.5">
+                    Period
+                  </label>
+                  <select
+                    value={filterPeriod}
+                    onChange={(e) => setFilterPeriod(e.target.value)}
+                    className="w-full h-9 px-3 rounded-lg border border-[#E3DEE0] bg-white text-[13px] text-[#1F1A1C] outline-none focus:border-[#7A1F3D] cursor-pointer"
+                  >
+                    <option value="all">All time</option>
+                    <option value="month">This month</option>
+                    <option value="3months">Last 3 months</option>
+                    <option value="year">This year</option>
+                  </select>
+                </div>
+                <div className="flex-1 min-w-[140px]">
+                  <label className="block text-[10px] font-semibold text-[#6B6468] uppercase tracking-wider mb-1.5">
+                    Venue
+                  </label>
+                  <select
+                    value={filterVenue}
+                    onChange={(e) => setFilterVenue(e.target.value)}
+                    className="w-full h-9 px-3 rounded-lg border border-[#E3DEE0] bg-white text-[13px] text-[#1F1A1C] outline-none focus:border-[#7A1F3D] cursor-pointer"
+                  >
+                    <option value="all">All venues</option>
+                    {uniqueVenues.map((v) => (
+                      <option key={v} value={v}>{v}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex-1 min-w-[140px]">
+                  <label className="block text-[10px] font-semibold text-[#6B6468] uppercase tracking-wider mb-1.5">
+                    User type
+                  </label>
+                  <select
+                    value={filterUserType}
+                    onChange={(e) => setFilterUserType(e.target.value)}
+                    className="w-full h-9 px-3 rounded-lg border border-[#E3DEE0] bg-white text-[13px] text-[#1F1A1C] outline-none focus:border-[#7A1F3D] cursor-pointer"
+                  >
+                    <option value="all">All users</option>
+                    <option value="student">Students</option>
+                    <option value="club_representative">Clubs</option>
+                  </select>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilterPeriod('all');
+                    setFilterVenue('all');
+                    setFilterUserType('all');
+                  }}
+                  disabled={!hasActiveFilters}
+                  className="h-9 px-4 rounded-lg border border-[#E3DEE0] bg-white text-[12px] font-semibold text-[#7A1F3D] hover:bg-[#FAF3F6] cursor-pointer disabled:text-[#6B6468] disabled:cursor-not-allowed disabled:hover:bg-white transition-colors"
+                >
+                  Reset
+                </button>
+              </div>
+              {hasActiveFilters && (
+                <p className="mt-3 pt-3 border-t border-[#E3DEE0] text-[11px] text-[#6B6468]">
+                  Showing <strong className="text-[#1F1A1C]">{periodFilteredBookings.length}</strong> of{' '}
+                  <strong className="text-[#1F1A1C]">{bookings.length}</strong> bookings
+                </p>
+              )}
+            </div>
+
+            {loading && (
+              <div className="rounded-xl border border-[#E3DEE0] bg-white p-10 text-center">
+                <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-[#7A1F3D] border-t-transparent" />
+                <p className="mt-3 text-sm text-[#6B6468]">Loading analytics…</p>
+              </div>
             )}
-          </div>
 
-          {loading && (
-            <div className="rounded-xl border border-[#E3DEE0] bg-white p-10 text-center">
-              <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-[#7A1F3D] border-t-transparent" />
-              <p className="mt-3 text-sm text-[#6B6468]">Loading analytics…</p>
-            </div>
-          )}
-
-          {!loading && error && (
-            <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-red-700">
-              <p className="text-sm font-semibold">Error loading analytics</p>
-              <p className="mt-1 text-xs">{error}</p>
-            </div>
-          )}
-
-          {!loading && !error && (
-            <>
-              {/* KPI cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-                <KpiCard label="Total bookings" value={stats.total} accentColor="#7A1F3D" />
-                <KpiCard label="Confirmed" value={stats.confirmed} accentColor="#17703A" />
-                <KpiCard label="Cancelled" value={stats.cancelled} accentColor="#A12632" />
-                <KpiCard
-                  label="Revenue"
-                  value={fmtMoney(stats.revenue)}
-                  accentColor="#7A1F3D"
-                  subtitle="Booking fee only"
-                />
+            {!loading && error && (
+              <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-red-700">
+                <p className="text-sm font-semibold">Error loading analytics</p>
+                <p className="mt-1 text-xs">{error}</p>
               </div>
+            )}
 
-              {/* Venue usage + financial */}
-              <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 mb-6">
-                <section className="lg:col-span-3 rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
-                  <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
-                    <h2 className="text-sm font-bold text-[#1F1A1C]">Venue usage</h2>
-                    <p className="text-xs text-[#6B6468] mt-0.5">Events scheduled per venue</p>
-                  </header>
-                  <div className="p-5">
-                    {venueUsage.length === 0 ? (
-                      <p className="text-xs text-[#6B6468] py-6 text-center">
-                        No venue bookings in this period.
-                      </p>
-                    ) : (
+            {!loading && !error && (
+              <>
+                {/* KPI cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+                  <KpiCard label="Total bookings" value={stats.total} accentColor="#7A1F3D" />
+                  <KpiCard label="Confirmed" value={stats.confirmed} accentColor="#17703A" />
+                  <KpiCard label="Cancelled" value={stats.cancelled} accentColor="#A12632" />
+                  <KpiCard
+                    label="Revenue"
+                    value={fmtMoney(stats.revenue)}
+                    accentColor="#7A1F3D"
+                    subtitle="Booking fee only"
+                  />
+                </div>
+
+                {/* Venue usage + financial */}
+                <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 mb-6">
+                  <section className="lg:col-span-3 rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
+                    <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
+                      <h2 className="text-sm font-bold text-[#1F1A1C]">Venue usage</h2>
+                      <p className="text-xs text-[#6B6468] mt-0.5">Events scheduled per venue</p>
+                    </header>
+                    <div className="p-5">
+                      {venueUsage.length === 0 ? (
+                        <p className="text-xs text-[#6B6468] py-6 text-center">
+                          No venue bookings in this period.
+                        </p>
+                      ) : (
+                        <div className="space-y-3">
+                          {venueUsage.slice(0, 7).map((v) => {
+                            const pct = (v.count / maxVenueCount) * 100;
+                            return (
+                              <div key={v.venue_name}>
+                                <div className="flex justify-between items-baseline text-xs mb-1.5">
+                                  <span
+                                    className="text-[#1F1A1C] font-medium truncate max-w-[260px]"
+                                    title={v.venue_name}
+                                  >
+                                    {v.venue_name}
+                                  </span>
+                                  <span className="font-semibold text-[#7A1F3D] ml-2">
+                                    {v.count}
+                                  </span>
+                                </div>
+                                <div className="h-2.5 bg-[#F0EBED] rounded-full overflow-hidden">
+                                  <div
+                                    className="h-full bg-gradient-to-r from-[#7A1F3D] to-[#A53B60] rounded-full transition-all duration-500"
+                                    style={{ width: `${Math.max(3, pct)}%` }}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </section>
+
+                  <section className="lg:col-span-2 rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
+                    <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
+                      <h2 className="text-sm font-bold text-[#1F1A1C]">Financial summary</h2>
+                      <p className="text-xs text-[#6B6468] mt-0.5">Payments collected and refunded</p>
+                    </header>
+
+                    <dl className="p-5 space-y-4 text-sm">
                       <div className="space-y-3">
-                        {venueUsage.slice(0, 7).map((v) => {
-                          const pct = (v.count / maxVenueCount) * 100;
-                          return (
-                            <div key={v.venue_name}>
-                              <div className="flex justify-between items-baseline text-xs mb-1.5">
-                                <span
-                                  className="text-[#1F1A1C] font-medium truncate max-w-[260px]"
-                                  title={v.venue_name}
-                                >
-                                  {v.venue_name}
-                                </span>
-                                <span className="font-semibold text-[#7A1F3D] ml-2">
-                                  {v.count}
-                                </span>
-                              </div>
-                              <div className="h-2.5 bg-[#F0EBED] rounded-full overflow-hidden">
-                                <div
-                                  className="h-full bg-gradient-to-r from-[#7A1F3D] to-[#A53B60] rounded-full transition-all duration-500"
-                                  style={{ width: `${Math.max(3, pct)}%` }}
-                                />
-                              </div>
-                            </div>
-                          );
-                        })}
+                        <p className="text-[10px] font-semibold text-[#6B6468] uppercase tracking-wider">
+                          Revenue
+                        </p>
+                        <div className="flex justify-between items-baseline gap-3">
+                          <dt className="text-[#1F1A1C] font-semibold">Booking fees collected</dt>
+                          <dd className="font-bold text-[#7A1F3D] text-base text-right whitespace-nowrap">
+                            {fmtMoney(financial.bookingFees)}
+                          </dd>
+                        </div>
+                        <p className="text-[11px] text-[#6B6468] -mt-1">
+                          Non-refundable rental fees
+                        </p>
                       </div>
-                    )}
-                  </div>
-                </section>
 
-                {/* Financial summary */}
-                <section className="lg:col-span-2 rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
-                  <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
-                    <h2 className="text-sm font-bold text-[#1F1A1C]">Financial summary</h2>
-                    <p className="text-xs text-[#6B6468] mt-0.5">Payments collected and refunded</p>
+                      <div className="space-y-3 border-t border-[#E3DEE0] pt-4">
+                        <p className="text-[10px] font-semibold text-[#6B6468] uppercase tracking-wider">
+                          Deposits
+                        </p>
+                        <div className="flex justify-between items-baseline gap-3">
+                          <dt className="text-[#6B6468]">Deposits collected</dt>
+                          <dd className="font-semibold text-[#1F1A1C] text-right whitespace-nowrap">
+                            {fmtMoney(financial.depositsCollected)}
+                          </dd>
+                        </div>
+                        <div className="flex justify-between items-baseline gap-3 pl-3 border-l-2 border-[#F2B705]">
+                          <dt className="text-[#8A6D00] flex items-center gap-1.5">
+                            <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#F2B705]" />
+                            Deposit to be refunded
+                          </dt>
+                          <dd className="font-semibold text-[#8A6D00] text-right whitespace-nowrap">
+                            {fmtMoney(financial.depositsNotRefunded)}
+                          </dd>
+                        </div>
+                        <div className="flex justify-between items-baseline gap-3">
+                          <dt className="text-[#6B6468]">Refunds processed</dt>
+                          <dd className="font-semibold text-[#A12632] text-right whitespace-nowrap">
+                            {fmtMoney(financial.refunds)}
+                          </dd>
+                        </div>
+                      </div>
+
+                      <div className="border-t border-[#E3DEE0] pt-4">
+                        <div className="rounded-lg bg-[#FAF3F6] border border-[#E3DEE0] p-3">
+                          <p className="text-[10px] font-semibold text-[#6B6468] uppercase tracking-wider mb-1.5">
+                            Most booked venue
+                          </p>
+                          <p
+                            className="font-bold text-[#7A1F3D] text-base truncate"
+                            title={financial.mostBooked}
+                          >
+                            {financial.mostBooked}
+                          </p>
+                        </div>
+                      </div>
+                    </dl>
+                  </section>
+                </div>
+
+                {/* Monthly breakdown */}
+                <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
+                  <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-4 flex items-center justify-between gap-3 flex-wrap">
+                    <div>
+                      <h2 className="text-base font-bold text-[#1F1A1C]">
+                        Monthly breakdown
+                      </h2>
+                      <p className="text-xs text-[#6B6468] mt-0.5">
+                        Bookings, revenue and deposit pending refund per month
+                      </p>
+                    </div>
+
+                    <div className="inline-flex items-center rounded-lg border border-[#E3DEE0] bg-white p-1 w-[200px]">
+                      <button
+                        type="button"
+                        onClick={() => setMonthlyHalf('jan-jun')}
+                        className={`flex-1 px-3 py-1.5 text-[11px] font-semibold rounded-md transition-all cursor-pointer text-center ${
+                          monthlyHalf === 'jan-jun'
+                            ? 'bg-[#7A1F3D] text-white shadow-sm'
+                            : 'text-[#6B6468] hover:bg-[#FAF3F6]'
+                        }`}
+                      >
+                        Jan–Jun
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMonthlyHalf('jul-dec')}
+                        className={`flex-1 px-3 py-1.5 text-[11px] font-semibold rounded-md transition-all cursor-pointer text-center ${
+                          monthlyHalf === 'jul-dec'
+                            ? 'bg-[#7A1F3D] text-white shadow-sm'
+                            : 'text-[#6B6468] hover:bg-[#FAF3F6]'
+                        }`}
+                      >
+                        Jul–Dec
+                      </button>
+                    </div>
                   </header>
 
-                  <dl className="p-5 space-y-4 text-sm">
-                    <div className="space-y-3">
-                      <p className="text-[10px] font-semibold text-[#6B6468] uppercase tracking-wider">
-                        Revenue
-                      </p>
-                      <div className="flex justify-between items-baseline gap-3">
-                        <dt className="text-[#1F1A1C] font-semibold">Booking fees collected</dt>
-                        <dd className="font-bold text-[#7A1F3D] text-base text-right whitespace-nowrap">
-                          {fmtMoney(financial.bookingFees)}
-                        </dd>
-                      </div>
-                      <p className="text-[11px] text-[#6B6468] -mt-1">
-                        Non-refundable rental fees
-                      </p>
-                    </div>
-
-                    <div className="space-y-3 border-t border-[#E3DEE0] pt-4">
-                      <p className="text-[10px] font-semibold text-[#6B6468] uppercase tracking-wider">
-                        Deposits
-                      </p>
-                      <div className="flex justify-between items-baseline gap-3">
-                        <dt className="text-[#6B6468]">Deposits collected</dt>
-                        <dd className="font-semibold text-[#1F1A1C] text-right whitespace-nowrap">
-                          {fmtMoney(financial.depositsCollected)}
-                        </dd>
-                      </div>
-                      <div className="flex justify-between items-baseline gap-3 pl-3 border-l-2 border-[#F2B705]">
-                        <dt className="text-[#8A6D00] flex items-center gap-1.5">
-                          <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#F2B705]" />
-                          Deposit to be refunded
-                        </dt>
-                        <dd className="font-semibold text-[#8A6D00] text-right whitespace-nowrap">
-                          {fmtMoney(financial.depositsNotRefunded)}
-                        </dd>
-                      </div>
-                      <div className="flex justify-between items-baseline gap-3">
-                        <dt className="text-[#6B6468]">Refunds processed</dt>
-                        <dd className="font-semibold text-[#A12632] text-right whitespace-nowrap">
-                          {fmtMoney(financial.refunds)}
-                        </dd>
-                      </div>
-                    </div>
-
-                    <div className="border-t border-[#E3DEE0] pt-4">
-                      <div className="rounded-lg bg-[#FAF3F6] border border-[#E3DEE0] p-3">
-                        <p className="text-[10px] font-semibold text-[#6B6468] uppercase tracking-wider mb-1.5">
-                          Most booked venue
-                        </p>
-                        <p
-                          className="font-bold text-[#7A1F3D] text-base truncate"
-                          title={financial.mostBooked}
-                        >
-                          {financial.mostBooked}
-                        </p>
-                      </div>
-                    </div>
-                  </dl>
-                </section>
-              </div>
-
-              {/* Monthly breakdown */}
-              <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
-                <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-4 flex items-center justify-between gap-3 flex-wrap">
-                  <div>
-                    <h2 className="text-base font-bold text-[#1F1A1C]">
-                      Monthly breakdown
-                    </h2>
-                    <p className="text-xs text-[#6B6468] mt-0.5">
-                      Bookings, revenue and deposit pending refund per month
-                    </p>
-                  </div>
-
-                  <div className="inline-flex items-center rounded-lg border border-[#E3DEE0] bg-white p-1 w-[200px]">
-                    <button
-                      type="button"
-                      onClick={() => setMonthlyHalf('jan-jun')}
-                      className={`flex-1 px-3 py-1.5 text-[11px] font-semibold rounded-md transition-all cursor-pointer text-center ${
-                        monthlyHalf === 'jan-jun'
-                          ? 'bg-[#7A1F3D] text-white shadow-sm'
-                          : 'text-[#6B6468] hover:bg-[#FAF3F6]'
-                      }`}
-                    >
-                      Jan–Jun
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setMonthlyHalf('jul-dec')}
-                      className={`flex-1 px-3 py-1.5 text-[11px] font-semibold rounded-md transition-all cursor-pointer text-center ${
-                        monthlyHalf === 'jul-dec'
-                          ? 'bg-[#7A1F3D] text-white shadow-sm'
-                          : 'text-[#6B6468] hover:bg-[#FAF3F6]'
-                      }`}
-                    >
-                      Jul–Dec
-                    </button>
-                  </div>
-                </header>
-
-                <div className="overflow-x-auto">
-                  <table className="w-full table-fixed text-sm">
-                    <colgroup>
-                      <col className="w-[20%]" />
-                      <col className="w-[18%]" />
-                      <col className="w-[18%]" />
-                      <col className="w-[22%]" />
-                      <col className="w-[22%]" />
-                    </colgroup>
-                    <thead>
-                      <tr className="border-b border-[#E3DEE0] bg-[#FAF9FA]">
-                        <th className="px-6 py-3.5 text-left text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">
-                          Month
-                        </th>
-                        <th className="px-6 py-3.5 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">
-                          Total bookings
-                        </th>
-                        <th className="px-6 py-3.5 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">
-                          Confirmed
-                        </th>
-                        <th className="px-6 py-3.5 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">
-                          Revenue
-                        </th>
-                        <th
-                          className="px-6 py-3.5 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider"
-                          title="Deposits paid but not yet refunded"
-                        >
-                          Deposit to be refunded
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {monthlyBreakdown.map((m, idx) => (
-                        <tr
-                          key={m.key}
-                          className={`border-b border-[#E3DEE0] last:border-b-0 transition-colors hover:bg-[#FAF9FA] ${
-                            idx % 2 === 1 ? 'bg-[#FCFBFC]' : ''
-                          }`}
-                        >
-                          <td className="px-6 py-3.5 text-[#1F1A1C] font-semibold">
-                            {m.label}
+                  <div className="overflow-x-auto">
+                    <table className="w-full table-fixed text-sm">
+                      <colgroup>
+                        <col className="w-[20%]" />
+                        <col className="w-[18%]" />
+                        <col className="w-[18%]" />
+                        <col className="w-[22%]" />
+                        <col className="w-[22%]" />
+                      </colgroup>
+                      <thead>
+                        <tr className="border-b border-[#E3DEE0] bg-[#FAF9FA]">
+                          <th className="px-6 py-3.5 text-left text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">
+                            Month
+                          </th>
+                          <th className="px-6 py-3.5 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">
+                            Total bookings
+                          </th>
+                          <th className="px-6 py-3.5 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">
+                            Confirmed
+                          </th>
+                          <th className="px-6 py-3.5 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">
+                            Revenue
+                          </th>
+                          <th
+                            className="px-6 py-3.5 text-right text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider"
+                            title="Deposits paid but not yet refunded"
+                          >
+                            Deposit to be refunded
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {monthlyBreakdown.map((m, idx) => (
+                          <tr
+                            key={m.key}
+                            className={`border-b border-[#E3DEE0] last:border-b-0 transition-colors hover:bg-[#FAF9FA] ${
+                              idx % 2 === 1 ? 'bg-[#FCFBFC]' : ''
+                            }`}
+                          >
+                            <td className="px-6 py-3.5 text-[#1F1A1C] font-semibold">
+                              {m.label}
+                            </td>
+                            <td className="px-6 py-3.5 text-right text-[#1F1A1C] tabular-nums">
+                              {m.total}
+                            </td>
+                            <td className="px-6 py-3.5 text-right text-[#1F1A1C] tabular-nums">
+                              {m.confirmed}
+                            </td>
+                            <td className="px-6 py-3.5 text-right font-semibold text-[#7A1F3D] whitespace-nowrap tabular-nums">
+                              {fmtMoney(m.revenue)}
+                            </td>
+                            <td className="px-6 py-3.5 text-right font-semibold text-[#8A6D00] whitespace-nowrap tabular-nums">
+                              {fmtMoney(m.depositHeld)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr className="border-t-2 border-[#7A1F3D]/30 bg-[#FAF3F6]">
+                          <td className="px-6 py-4 text-sm font-bold text-[#7A1F3D]">
+                            Total
                           </td>
-                          <td className="px-6 py-3.5 text-right text-[#1F1A1C] tabular-nums">
-                            {m.total}
+                          <td className="px-6 py-4 text-right text-sm font-bold text-[#7A1F3D] tabular-nums">
+                            {monthlyTotals.total}
                           </td>
-                          <td className="px-6 py-3.5 text-right text-[#1F1A1C] tabular-nums">
-                            {m.confirmed}
+                          <td className="px-6 py-4 text-right text-sm font-bold text-[#7A1F3D] tabular-nums">
+                            {monthlyTotals.confirmed}
                           </td>
-                          <td className="px-6 py-3.5 text-right font-semibold text-[#7A1F3D] whitespace-nowrap tabular-nums">
-                            {fmtMoney(m.revenue)}
+                          <td className="px-6 py-4 text-right text-sm font-bold text-[#7A1F3D] whitespace-nowrap tabular-nums">
+                            {fmtMoney(monthlyTotals.revenue)}
                           </td>
-                          <td className="px-6 py-3.5 text-right font-semibold text-[#8A6D00] whitespace-nowrap tabular-nums">
-                            {fmtMoney(m.depositHeld)}
+                          <td className="px-6 py-4 text-right text-sm font-bold text-[#8A6D00] whitespace-nowrap tabular-nums">
+                            {fmtMoney(monthlyTotals.depositHeld)}
                           </td>
                         </tr>
-                      ))}
-                    </tbody>
-                    <tfoot>
-                      <tr className="border-t-2 border-[#7A1F3D]/30 bg-[#FAF3F6]">
-                        <td className="px-6 py-4 text-sm font-bold text-[#7A1F3D]">
-                          Total
-                        </td>
-                        <td className="px-6 py-4 text-right text-sm font-bold text-[#7A1F3D] tabular-nums">
-                          {monthlyTotals.total}
-                        </td>
-                        <td className="px-6 py-4 text-right text-sm font-bold text-[#7A1F3D] tabular-nums">
-                          {monthlyTotals.confirmed}
-                        </td>
-                        <td className="px-6 py-4 text-right text-sm font-bold text-[#7A1F3D] whitespace-nowrap tabular-nums">
-                          {fmtMoney(monthlyTotals.revenue)}
-                        </td>
-                        <td className="px-6 py-4 text-right text-sm font-bold text-[#8A6D00] whitespace-nowrap tabular-nums">
-                          {fmtMoney(monthlyTotals.depositHeld)}
-                        </td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-              </section>
-            </>
-          )}
+                      </tfoot>
+                    </table>
+                  </div>
+                </section>
+              </>
+            )}
+          </div>
         </div>
       </main>
+
+      {/* PDF Preview Modal */}
+      {previewCanvas && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-4xl rounded-2xl bg-white shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between border-b border-[#E3DEE0] p-4">
+              <h2 className="text-lg font-bold text-[#1F1A1C]">PDF Preview</h2>
+              <button
+                onClick={() => setPreviewCanvas(null)}
+                className="rounded-full p-1 text-[#6B6468] hover:bg-gray-100 hover:text-[#A12632] cursor-pointer"
+                aria-label="Close"
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                  <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
+              </button>
+            </div>
+            <div className="max-h-[70vh] overflow-auto p-4 bg-[#F6F4F5]">
+              <img
+                src={previewCanvas.toDataURL('image/jpeg', 0.95)}
+                alt="PDF preview"
+                className="w-full rounded shadow"
+              />
+            </div>
+            <div className="flex justify-end gap-3 border-t border-[#E3DEE0] bg-white p-4">
+              <button
+                onClick={() => setPreviewCanvas(null)}
+                className="rounded-lg border border-[#E3DEE0] bg-white px-5 py-2 text-sm font-semibold text-[#1F1A1C] hover:bg-gray-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={downloadFromPreview}
+                className="rounded-lg bg-[#7A1F3D] px-5 py-2 text-sm font-semibold text-white hover:bg-[#651830] cursor-pointer"
+              >
+                Download PDF
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <ProfileModal
         isOpen={isProfileOpen}

@@ -28,3 +28,26 @@ body {
 .animate-chat-in {
   animation: chatIn 0.2s ease-out;
 }
+
+.pdf-only {
+  visibility: hidden;
+  height: 0;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+}
+.report-export-root.exporting .pdf-only {
+  visibility: visible;
+  height: auto;
+  overflow: visible;
+  margin-bottom: 1rem;
+  padding-bottom: 0.75rem;
+}
+
+.report-export-root section,
+.report-export-root table,
+.report-export-root canvas,
+.report-export-root tr {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
