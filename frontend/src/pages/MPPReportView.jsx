@@ -492,7 +492,7 @@ export default function MPPReportView() {
     };
   }, [statusBreakdown]);
 
-  const monthlyTrend = useMemo(() => {
+    const monthlyTrend = useMemo(() => {
     const counts = Array(12).fill(0);
     trendBookings.forEach((b) => {
       const d = new Date(b.submitted_at);
@@ -500,12 +500,17 @@ export default function MPPReportView() {
         counts[d.getMonth()] += 1;
       }
     });
+
+    const upto = selectedMonth === 'all' ? 11 : Number(selectedMonth) - 1;
+    const labels = MONTH_NAMES.slice(0, upto + 1);
+    const data = counts.slice(0, upto + 1);
+
     return {
-      labels: MONTH_NAMES,
+      labels,
       datasets: [
         {
           label: `Bookings (${trendYear})`,
-          data: counts,
+          data,
           backgroundColor: 'rgba(122, 31, 61, 0.75)',
           borderColor: '#7A1F3D',
           borderWidth: 1,
@@ -513,7 +518,7 @@ export default function MPPReportView() {
         },
       ],
     };
-  }, [trendBookings, trendYear]);
+  }, [trendBookings, trendYear, selectedMonth]);
 
   const venueBreakdown = useMemo(() => {
     const map = new Map();
@@ -866,7 +871,11 @@ export default function MPPReportView() {
                       <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
                         <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
                           <h2 className="text-sm font-bold text-[#1F1A1C]">Bookings per month</h2>
-                          <p className="text-xs text-[#6B6468] mt-0.5">{trendYear} — full year trend</p>
+                          <p className="text-xs text-[#6B6468] mt-0.5">
+                            {selectedMonth === 'all'
+                              ? `${trendYear} — full year trend`
+                              : `${trendYear} — Jan to ${MONTH_NAMES[Number(selectedMonth) - 1]}`}
+                          </p>
                         </header>
                         <div className="p-5" style={{ height: 340 }}>
                           <Bar data={monthlyTrend} options={barOptions} />
