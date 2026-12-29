@@ -339,9 +339,9 @@ export default function MPPReportView() {
 
         const withHeader = addHeaderToCanvas(raw, headerTitle, headerSubtitle);
         const pages = sliceCanvasToA4Pages(withHeader, 210, 297);
-        pages.forEach((p, pi) => {
+        pages.forEach((p) => {
           canvases.push(p);
-          labels.push(`${tab.label} · p${pi + 1}`);
+          labels.push(tab.label);
         });
       }
 
@@ -387,19 +387,19 @@ export default function MPPReportView() {
   }, [visiblePages.length, previewIndex]);
 
   const downloadFromPreview = () => {
-    if (!previewPages.length) return;
+    if (!visiblePages.length) return;
 
     const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
     const pageW = pdf.internal.pageSize.getWidth();
     const pageH = pdf.internal.pageSize.getHeight();
 
-    previewPages.forEach((canvas, i) => {
+    visiblePages.forEach((canvas, i) => {
       if (i > 0) pdf.addPage();
       const imgData = canvas.toDataURL('image/jpeg', 0.95);
       pdf.addImage(imgData, 'JPEG', 0, 0, pageW, pageH);
     });
 
-    pdf.save(`reports-analytics-${new Date().toISOString().slice(0, 10)}.pdf`);
+    pdf.save(`detailed-report-${filterLabel.replace(/\s+/g, '-')}.pdf`);
     setPreviewPages([]);
   };
 
