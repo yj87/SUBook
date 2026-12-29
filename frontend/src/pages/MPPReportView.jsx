@@ -228,6 +228,11 @@ export default function MPPReportView() {
     return `${MONTH_NAMES[selectedMonth - 1]} ${selectedYear}`;
   }, [selectedMonth, selectedYear]);
 
+  const visiblePages = useMemo(
+    () => selectedPages.map((idx) => previewPages[idx]).filter(Boolean),
+    [selectedPages, previewPages]
+  );
+
   const captureAllPages = async () => {
     const el = reportRef.current;
     if (!el) return;
@@ -239,18 +244,26 @@ export default function MPPReportView() {
 
     try {
       el.classList.add('exporting');
+      await new Promise((r) => setTimeout(r, 300));
+
       const canvases = [];
 
       for (const tab of TABS) {
         setActiveTab(tab.key);
-        await new Promise((r) => setTimeout(r, 250));
+        await new Promise((r) => setTimeout(r, 350));
+
+        const rect = el.getBoundingClientRect();
 
         const canvas = await html2canvas(el, {
-          scale: 1.5,
+          scale: 2,
           useCORS: true,
           backgroundColor: '#ffffff',
           scrollY: 0,
           scrollX: 0,
+          width: el.scrollWidth,
+          height: el.scrollHeight,
+          windowWidth: Math.max(1024, el.scrollWidth),
+          windowHeight: Math.max(rect.height, el.scrollHeight),
         });
         canvases.push(canvas);
       }
@@ -273,11 +286,12 @@ export default function MPPReportView() {
   };
 
   const togglePage = (idx) => {
-    setSelectedPages((prev) =>
-      prev.includes(idx)
+    setSelectedPages((prev) => {
+      const next = prev.includes(idx)
         ? prev.filter((i) => i !== idx)
-        : [...prev, idx].sort((a, b) => a - b)
-    );
+        : [...prev, idx].sort((a, b) => a - b);
+      return next;
+    });
   };
 
   const selectAllPages = () => {
@@ -288,8 +302,14 @@ export default function MPPReportView() {
     }
   };
 
+  useEffect(() => {
+    if (previewIndex >= visiblePages.length) {
+      setPreviewIndex(Math.max(0, visiblePages.length - 1));
+    }
+  }, [visiblePages.length, previewIndex]);
+
   const downloadFromPreview = () => {
-    if (!previewPages.length || selectedPages.length === 0) return;
+    if (!visiblePages.length) return;
 
     const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
     const pageW = pdf.internal.pageSize.getWidth();
@@ -298,9 +318,7 @@ export default function MPPReportView() {
     const availW = pageW - margin * 2;
     const availH = pageH - margin * 2;
 
-    selectedPages.forEach((pageIdx, i) => {
-      const canvas = previewPages[pageIdx];
-      if (!canvas) return;
+    visiblePages.forEach((canvas, i) => {
       if (i > 0) pdf.addPage();
 
       const imgData = canvas.toDataURL('image/jpeg', 0.95);
@@ -969,12 +987,12 @@ export default function MPPReportView() {
 
       {previewPages.length > 0 && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-5xl h-[86vh] rounded-2xl bg-white shadow-2xl overflow-hidden flex flex-col">
+          <div className="w-full max-w-4xl h-[86vh] rounded-2xl bg-white shadow-2xl overflow-hidden flex flex-col">
             <div className="flex items-center justify-between border-b border-[#E3DEE0] px-5 py-3 shrink-0">
               <div>
                 <h2 className="text-base font-bold text-[#1F1A1C]">Print Preview</h2>
                 <p className="text-xs text-[#6B6468]">
-                  A4 Portrait · {previewPages.length} {previewPages.length === 1 ? 'page' : 'pages'}
+                  A4 Portrait · {visiblePages.length} {visiblePages.length === 1 ? 'page' : 'pages'}
                 </p>
               </div>
               <button
@@ -989,16 +1007,22 @@ export default function MPPReportView() {
             </div>
 
             <div className="flex-1 min-h-0 flex overflow-hidden">
-              <div className="flex-1 min-w-0 bg-[#E9E6E8] p-4 flex items-center justify-center overflow-hidden">
-                <div className="pdf-preview-sheet">
-                  <img
-                    src={previewPages[previewIndex].toDataURL('image/jpeg', 0.95)}
-                    alt={`PDF preview page ${previewIndex + 1}`}
-                  />
-                </div>
+              <div className="pdf-preview-stage">
+                {visiblePages.length > 0 ? (
+                  <div className="pdf-preview-sheet">
+                    <img
+                      src={visiblePages[previewIndex].toDataURL('image/jpeg', 0.95)}
+                      alt={`PDF preview page ${previewIndex + 1}`}
+                    />
+                  </div>
+                ) : (
+                  <p className="text-xs text-[#6B6468]">
+                    Select at least one page to preview.
+                  </p>
+                )}
               </div>
 
-              <aside className="w-[300px] shrink-0 border-l border-[#E3DEE0] bg-white p-5 flex flex-col overflow-y-auto">
+              <aside className="w-[280px] shrink-0 border-l border-[#E3DEE0] bg-white p-5 flex flex-col overflow-y-auto">
                 <div>
                   <p className="text-[11px] font-semibold text-[#6B6468] uppercase tracking-wider">
                     Page
@@ -1007,20 +1031,20 @@ export default function MPPReportView() {
                     <button
                       type="button"
                       onClick={() => setPreviewIndex((i) => Math.max(0, i - 1))}
-                      disabled={previewIndex === 0}
+                      disabled={previewIndex === 0 || visiblePages.length === 0}
                       className="h-8 w-8 rounded-md border border-[#E3DEE0] bg-white text-sm font-semibold text-[#1F1A1C] hover:bg-[#FAF3F6] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center"
                     >
                       ‹
                     </button>
                     <span className="text-sm font-semibold text-[#1F1A1C]">
-                      {previewIndex + 1} / {previewPages.length}
+                      {visiblePages.length === 0 ? '0 / 0' : `${previewIndex + 1} / ${visiblePages.length}`}
                     </span>
                     <button
                       type="button"
                       onClick={() =>
-                        setPreviewIndex((i) => Math.min(previewPages.length - 1, i + 1))
+                        setPreviewIndex((i) => Math.min(visiblePages.length - 1, i + 1))
                       }
-                      disabled={previewIndex >= previewPages.length - 1}
+                      disabled={previewIndex >= visiblePages.length - 1}
                       className="h-8 w-8 rounded-md border border-[#E3DEE0] bg-white text-sm font-semibold text-[#1F1A1C] hover:bg-[#FAF3F6] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center"
                     >
                       ›
@@ -1076,7 +1100,7 @@ export default function MPPReportView() {
                     disabled={selectedPages.length === 0}
                     className="w-full rounded-lg bg-[#7A1F3D] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#651830] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    Save as PDF ({selectedPages.length})
+                    Save as PDF ({visiblePages.length})
                   </button>
                   <button
                     onClick={() => setPreviewPages([])}

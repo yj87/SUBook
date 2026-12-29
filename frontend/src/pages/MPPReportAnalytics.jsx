@@ -241,14 +241,20 @@ export default function MPPReportAnalytics() {
 
     try {
       el.classList.add('exporting');
-      await new Promise((r) => setTimeout(r, 200));
+      await new Promise((r) => setTimeout(r, 300));
+
+      const rect = el.getBoundingClientRect();
 
       const canvas = await html2canvas(el, {
-        scale: 1.5,
+        scale: 2,
         useCORS: true,
         backgroundColor: '#ffffff',
         scrollY: 0,
         scrollX: 0,
+        width: el.scrollWidth,
+        height: el.scrollHeight,
+        windowWidth: Math.max(1024, el.scrollWidth),
+        windowHeight: Math.max(rect.height, el.scrollHeight),
       });
 
       setPreviewCanvas(canvas);
@@ -267,23 +273,17 @@ export default function MPPReportAnalytics() {
     const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
     const pageW = pdf.internal.pageSize.getWidth();
     const pageH = pdf.internal.pageSize.getHeight();
-    const margin = 10;
-    const imgW = pageW - margin * 2;
-    const imgH = (previewCanvas.height * imgW) / previewCanvas.width;
+    const margin = 8;
+    const availW = pageW - margin * 2;
+    const availH = pageH - margin * 2;
 
-    let heightLeft = imgH;
-    let position = margin;
+    const scale = Math.min(availW / previewCanvas.width, availH / previewCanvas.height);
+    const imgW = previewCanvas.width * scale;
+    const imgH = previewCanvas.height * scale;
+    const x = (pageW - imgW) / 2;
+    const y = (pageH - imgH) / 2;
 
-    pdf.addImage(imgData, 'JPEG', margin, position, imgW, imgH);
-    heightLeft -= pageH - margin * 2;
-
-    while (heightLeft > 0) {
-      position = heightLeft - imgH + margin;
-      pdf.addPage();
-      pdf.addImage(imgData, 'JPEG', margin, position, imgW, imgH);
-      heightLeft -= pageH - margin * 2;
-    }
-
+    pdf.addImage(imgData, 'JPEG', x, y, imgW, imgH);
     pdf.save(`reports-analytics-${new Date().toISOString().slice(0, 10)}.pdf`);
     setPreviewCanvas(null);
   };
@@ -659,7 +659,7 @@ export default function MPPReportAnalytics() {
 
       {previewCanvas && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-5xl h-[86vh] rounded-2xl bg-white shadow-2xl overflow-hidden flex flex-col">
+          <div className="w-full max-w-4xl h-[86vh] rounded-2xl bg-white shadow-2xl overflow-hidden flex flex-col">
             <div className="flex items-center justify-between border-b border-[#E3DEE0] px-5 py-3 shrink-0">
               <div>
                 <h2 className="text-base font-bold text-[#1F1A1C]">Print Preview</h2>
@@ -677,7 +677,7 @@ export default function MPPReportAnalytics() {
             </div>
 
             <div className="flex-1 min-h-0 flex overflow-hidden">
-              <div className="flex-1 min-w-0 bg-[#E9E6E8] p-4 flex items-center justify-center overflow-hidden">
+              <div className="pdf-preview-stage">
                 <div className="pdf-preview-sheet">
                   <img src={previewCanvas.toDataURL('image/jpeg', 0.95)} alt="PDF preview" />
                 </div>
@@ -690,9 +690,7 @@ export default function MPPReportAnalytics() {
                   </p>
                   <div className="mt-3 rounded-lg border border-[#E3DEE0] bg-[#FAF9FA] px-3 py-2.5">
                     <p className="text-xs font-semibold text-[#1F1A1C]">Reports &amp; Analytics</p>
-                    <p className="mt-0.5 text-[11px] text-[#6B6468]">
-                      A4 Portrait · 1 page
-                    </p>
+                    <p className="mt-0.5 text-[11px] text-[#6B6468]">A4 Portrait · 1 page</p>
                   </div>
                 </div>
 
