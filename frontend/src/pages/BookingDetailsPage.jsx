@@ -82,7 +82,6 @@ export default function BookingDetailsPage() {
         if (bError) throw bError;
         if (!row) throw new Error('Booking not found.');
 
-        // Fetch payment for the booking
         const { data: paymentRow } = await supabase
           .from('payments')
           .select(`
@@ -113,6 +112,74 @@ export default function BookingDetailsPage() {
 
     fetchBookingData();
     return () => { cancelled = true; };
+  }, [bookingId]);
+
+  useEffect(() => {
+    if (!bookingId) return;
+
+    const refetch = async () => {
+      const [{ data: row }, { data: paymentRow }] = await Promise.all([
+        supabase
+          .from('bookings')
+          .select(`
+            booking_id, booking_ref, event_name, purpose,
+            start_time, end_time, booking_type, expected_attendees,
+            approval_letter_url, submitted_at, status, quoted_rate,
+            quoted_deposit, paid_at, approved_at, payment_exempt, rejection_reason, updated_at,
+            profiles!bookings_profile_id_fkey ( full_name, matric_no, role, phone_no ),
+            venues ( venue_id, venue_name, is_shared, capacity )
+          `)
+          .eq('booking_id', bookingId)
+          .maybeSingle(),
+        supabase
+          .from('payments')
+          .select(`
+            payment_id,
+            amount,
+            payment_method,
+            payment_status,
+            transaction_reference,
+            payment_date,
+            created_at,
+            verified_at
+          `)
+          .eq('booking_id', bookingId)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+      ]);
+
+      if (row) setBooking(row);
+      setPayment(paymentRow || null);
+    };
+
+    const channel = supabase
+      .channel(`booking-${bookingId}-realtime`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'bookings',
+          filter: `booking_id=eq.${bookingId}`,
+        },
+        () => refetch()
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'payments',
+          filter: `booking_id=eq.${bookingId}`,
+        },
+        () => refetch()
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
   }, [bookingId]);
 
   if (loading) {
@@ -147,7 +214,6 @@ export default function BookingDetailsPage() {
     );
   }
 
-  // ── Derived values ────────────────────────────────────────────────
   const bookingRef = booking.booking_ref || `SUB-${booking.booking_id.slice(0, 8).toUpperCase()}`;
   const venueName  = booking.venues?.venue_name || '—';
   const dateStr = booking.start_time
@@ -196,7 +262,6 @@ export default function BookingDetailsPage() {
 
   const fmtStepDate = (d) => (d ? DATETIME_FORMATTER.format(new Date(d)) : '');
 
-  // ── Step states by status ─────────────────────────────────────────
   const stepStates = (() => {
     const submittedAt = fmtStepDate(booking.submitted_at);
     const paidAt = fmtStepDate(booking.paid_at);
@@ -223,7 +288,7 @@ export default function BookingDetailsPage() {
 
     const step6State =
       status === 'refunded' ? 'done'
-      : 'current';   
+      : 'current';
 
     const base = [
       { num: 1, label: 'Submitted',        date: '', state: 'future' },
@@ -243,7 +308,7 @@ export default function BookingDetailsPage() {
       case 'pending_approval':
         set(0, 'done', submittedAt);
         set(1, 'current', submittedAt);
-        set(2, 'future'); 
+        set(2, 'future');
         set(3, 'future');
         set(4, 'future');
         break;
@@ -251,16 +316,16 @@ export default function BookingDetailsPage() {
       case 'approved_awaiting_payment':
         set(0, 'done', submittedAt);
         set(1, 'done', submittedAt);
-        set(2, 'done', approvedAt || submittedAt);  // Approved (green)
-        set(3, 'current');             // Awaiting Payment (maroon)
+        set(2, 'done', approvedAt || submittedAt);
+        set(3, 'current');
         set(4, 'future');
         break;
 
       case 'payment_submitted':
         set(0, 'done', submittedAt);
         set(1, 'done', submittedAt);
-        set(2, 'done', approvedAt || submittedAt); // Approved (green)
-        set(3, 'current', paidAt || submittedAt); // Payment Submitted (maroon)
+        set(2, 'done', approvedAt || submittedAt);
+        set(3, 'current', paidAt || submittedAt);
         set(4, 'future');
         break;
 
@@ -270,8 +335,8 @@ export default function BookingDetailsPage() {
         set(2, 'done', approvedAt || submittedAt);
         set(3, 'done', paidAt || approvedAt || submittedAt);
         set(4, 'done', paidAt || approvedAt || submittedAt);
-         if (showRefundStep) {
-          set(5, step6State);   // 'current' for confirmed+past
+        if (showRefundStep) {
+          set(5, step6State);
         }
         break;
 
@@ -282,14 +347,14 @@ export default function BookingDetailsPage() {
         set(3, 'done', paidAt || approvedAt || submittedAt);
         set(4, 'done', paidAt || approvedAt || submittedAt);
         if (showRefundStep) {
-          set(5, step6State, refundedAt || submittedAt);   // 'done' + refund time
+          set(5, step6State, refundedAt || submittedAt);
         }
         break;
 
       case 'rejected':
         set(0, 'done', submittedAt);
         set(1, 'done', submittedAt);
-        set(2, 'rejected', rejectedAt || submittedAt);  // Rejected step → light red circle
+        set(2, 'rejected', rejectedAt || submittedAt);
         set(3, 'future');
         set(4, 'future');
         break;
@@ -298,7 +363,7 @@ export default function BookingDetailsPage() {
       case 'expired':
         set(0, 'done', submittedAt);
         set(1, 'done', submittedAt);
-        set(2, 'expired'); 
+        set(2, 'expired');
         set(3, 'future');
         set(4, 'future');
         break;
@@ -315,58 +380,46 @@ export default function BookingDetailsPage() {
       <TopNavbar role={role} onProfileOpen={setIsProfileOpen} />
 
       <main className="mx-auto max-w-[1280px] px-5 pb-24 pt-7 sm:px-[60px]">
-        {/* Header */}
         <button
           type="button"
           onClick={() => navigate(-1)}
           className="mb-5 inline-flex cursor-pointer items-center gap-1 text-sm font-medium text-[#6B6468] hover:text-[#7A1F3D]"
         >
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M19 12H5M12 19l-7-7 7-7" />
           </svg>
           Back
         </button>
 
-        {/* Header */}
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-[28px] font-bold">Booking Details</h1>
           <span
             className="inline-flex whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold"
             style={{ backgroundColor: badge.bg, color: badge.text }}
-           >
+          >
             {badge.label}
           </span>
         </div>
         <p className="mt-1 text-[13px] text-[#6B6468]">Booking ID: {bookingRef}</p>
-        {booking.payment_exempt && (
-    <div className="mt-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-xs text-green-800">
-    <strong>Payment not required:</strong> This venue has no rental fee, so no payment was needed.
-    Your booking was confirmed automatically upon approval.
-  </div>
-)}
 
-        {/* Stepper */}
+        {booking.payment_exempt && (
+          <div className="mt-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-xs text-green-800">
+            <strong>Payment not required:</strong> This venue has no rental fee, so no payment was needed.
+            Your booking was confirmed automatically upon approval.
+          </div>
+        )}
+
         <section className="mt-8 overflow-x-auto pb-2">
           <ol className="flex min-w-[680px] items-start justify-between sm:min-w-0">
             {stepStates.map((s, idx) => {
               const isDone = s.state === 'done';
               const isCurrent = s.state === 'current';
               const isRejectedStep = s.state === 'rejected';
-              const isExpiredStep = s.state === 'expired'; 
+              const isExpiredStep = s.state === 'expired';
               const isActive = isDone || isCurrent || isRejectedStep;
 
               const nextStep = stepStates[idx + 1];
 
-              // Connector color rules
               let lineColor = 'bg-[#D9D9D9]';
               if (status === 'pending_approval') {
                 lineColor = idx === 0 ? 'bg-[#7A1F3D]' : 'bg-[#D9D9D9]';
@@ -376,16 +429,15 @@ export default function BookingDetailsPage() {
                 lineColor = 'bg-[#D9D9D9]';
               }
 
-              // Circle colors
-              let circleClass = 'bg-[#B8B2B5]'; // future grey (default)
+              let circleClass = 'bg-[#B8B2B5]';
               if (isRejectedStep) {
                 circleClass = 'bg-[#A12632] text-white';
               } else if (isExpiredStep) {
-                circleClass = 'bg-[#6B6468] text-white';        
+                circleClass = 'bg-[#6B6468] text-white';
               } else if (isActive) {
                 circleClass = 'bg-[#7A1F3D] text-white';
               } else if ((status === 'rejected' || status === 'expired') && idx >= 3) {
-                circleClass = 'bg-[#E5E5E5] text-[#B8B2B5]';   
+                circleClass = 'bg-[#E5E5E5] text-[#B8B2B5]';
               }
 
               return (
@@ -403,35 +455,33 @@ export default function BookingDetailsPage() {
                   <p
                     className={`mt-2 text-[12px] leading-snug font-semibold ${
                       isRejectedStep
-                        ? 'text-[#A12632]'  // rejected word red
+                        ? 'text-[#A12632]'
                         : isExpiredStep
-                          ? 'text-[#6B6468]'  // expired word dark grey
+                          ? 'text-[#6B6468]'
                           : isDone
-                            ? 'text-[#17703A]' // done green
+                            ? 'text-[#17703A]'
                             : isCurrent
-                              ? 'text-[#7A1F3D]' // current maroon
+                              ? 'text-[#7A1F3D]'
                               : (status === 'rejected' || status === 'expired') && idx >= 3
-                                ? 'text-[#C7C2C4]'   // faded text for steps after rejection
+                                ? 'text-[#C7C2C4]'
                                 : 'text-[rgba(0,0,0,0.53)]'
                       }`}
-                    >
+                  >
                     {s.label}
                   </p>
 
                   {s.date && (isDone || isRejectedStep || isExpiredStep) && (
                     <p className="mt-0.5 text-[11px] text-[#6B6468] leading-tight">
-                  {s.date}
-                  </p>
-                )}
+                      {s.date}
+                    </p>
+                  )}
                 </li>
               );
             })}
           </ol>
         </section>
 
-        {/* Cards */}
         <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
-          {/* Left Card: Booking Summary */}
           <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden flex flex-col">
             <div className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.21)] px-5 py-3">
               <h2 className="text-base font-semibold">Booking Summary</h2>
@@ -482,7 +532,6 @@ export default function BookingDetailsPage() {
             </div>
           </section>
 
-          {/* Right Card: Event Information */}
           <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
             <div className="flex items-center gap-2 border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.21)] px-5 py-3">
               <FileIcon />
@@ -523,12 +572,10 @@ export default function BookingDetailsPage() {
                   </p>
                 )}
               </div>
-
             </div>
           </section>
         </div>
 
-        {/* Transaction Details */}
         {payment && (
           <section className="mt-6 rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
             <div className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.21)] px-5 py-3">
@@ -594,7 +641,6 @@ export default function BookingDetailsPage() {
           </section>
         )}
 
-        {/* Action Buttons (ONLY 2 conditions) */}
         {(isAwaitingPay || needsRefund) && (
           <div className="mt-8 flex justify-end">
             {isAwaitingPay && (
@@ -607,34 +653,34 @@ export default function BookingDetailsPage() {
             )}
 
             {needsRefund && (
-            <button
-              onClick={() => {
-                const subject = encodeURIComponent(
-                  `Deposit Refund Request — ${bookingRef}`
-                );
+              <button
+                onClick={() => {
+                  const subject = encodeURIComponent(
+                    `Deposit Refund Request — ${bookingRef}`
+                  );
 
-                const body = encodeURIComponent(
-                  `Dear MPP,\n\n` +
-                  `I would like to request a refund of my venue booking deposit. The event has concluded and the venue was left in good condition.\n\n` +
-                  `Booking Reference:\t${bookingRef}\n` +
-                  `Venue:\t${venueName}\n` +
-                  `Event Date:\t${dateStr}\n` +
-                  `Transaction Ref:\t${payment?.transaction_reference || '—'}\n` +
-                  `Refundable Deposit:\tRM${deposit.toFixed(2)}\n\n` +
-                  `Applicant:\n` +
-                  `Name:\t${booking.profiles?.full_name || 'N/A'}\n` +
-                  `Matric No:\t${booking.profiles?.matric_no || 'N/A'}\n` +
-                  `Phone:\t${booking.profiles?.phone_no || 'N/A'}\n\n` +
-                  `Thank you.`
-                );
+                  const body = encodeURIComponent(
+                    `Dear MPP,\n\n` +
+                    `I would like to request a refund of my venue booking deposit. The event has concluded and the venue was left in good condition.\n\n` +
+                    `Booking Reference:\t${bookingRef}\n` +
+                    `Venue:\t${venueName}\n` +
+                    `Event Date:\t${dateStr}\n` +
+                    `Transaction Ref:\t${payment?.transaction_reference || '—'}\n` +
+                    `Refundable Deposit:\tRM${deposit.toFixed(2)}\n\n` +
+                    `Applicant:\n` +
+                    `Name:\t${booking.profiles?.full_name || 'N/A'}\n` +
+                    `Matric No:\t${booking.profiles?.matric_no || 'N/A'}\n` +
+                    `Phone:\t${booking.profiles?.phone_no || 'N/A'}\n\n` +
+                    `Thank you.`
+                  );
 
-                window.location.href = `mailto:subookerror404@gmail.com?subject=${subject}&body=${body}`;
-              }}
-              className="rounded-lg bg-[#7A1F3D] px-6 py-3 text-sm font-semibold text-white hover:bg-[#651830] cursor-pointer"
-            >
-              Contact for Refund
-            </button>
-          )}
+                  window.location.href = `mailto:subookerror404@gmail.com?subject=${subject}&body=${body}`;
+                }}
+                className="rounded-lg bg-[#7A1F3D] px-6 py-3 text-sm font-semibold text-white hover:bg-[#651830] cursor-pointer"
+              >
+                Contact for Refund
+              </button>
+            )}
           </div>
         )}
       </main>

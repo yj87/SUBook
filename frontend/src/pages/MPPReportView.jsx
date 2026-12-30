@@ -492,7 +492,7 @@ export default function MPPReportView() {
     };
   }, [statusBreakdown]);
 
-    const monthlyTrend = useMemo(() => {
+  const monthlyTrend = useMemo(() => {
     const counts = Array(12).fill(0);
     trendBookings.forEach((b) => {
       const d = new Date(b.submitted_at);
@@ -600,7 +600,7 @@ export default function MPPReportView() {
     []
   );
 
-  const financialByMonth = useMemo(() => {
+  const financialByMonthAll = useMemo(() => {
     const months = Array.from({ length: 12 }, (_, i) => ({
       monthIndex: i,
       label: `${MONTH_NAMES[i]} ${trendYear}`,
@@ -638,6 +638,12 @@ export default function MPPReportView() {
     return months;
   }, [trendBookings, trendYear, trendPaymentStatusLookup]);
 
+  const financialByMonth = useMemo(() => {
+    if (selectedMonth === 'all') return financialByMonthAll;
+    const monthIdx = Number(selectedMonth) - 1;
+    return financialByMonthAll.filter((m) => m.monthIndex === monthIdx);
+  }, [financialByMonthAll, selectedMonth]);
+
   const financialTotals = useMemo(() => {
     return financialByMonth.reduce(
       (acc, m) => ({
@@ -651,12 +657,78 @@ export default function MPPReportView() {
   }, [financialByMonth]);
 
   const financialLineData = useMemo(() => {
+    if (selectedMonth === 'all') {
+      return {
+        labels: MONTH_NAMES,
+        datasets: [
+          {
+            label: 'Booking fees',
+            data: financialByMonthAll.map((m) => m.fees),
+            borderColor: '#7A1F3D',
+            backgroundColor: 'rgba(122, 31, 61, 0.15)',
+            tension: 0.35,
+            fill: true,
+          },
+          {
+            label: 'Deposit pending refund',
+            data: financialByMonthAll.map((m) => m.depositPending),
+            borderColor: '#F2B705',
+            backgroundColor: 'rgba(242, 183, 5, 0.15)',
+            tension: 0.35,
+            fill: true,
+          },
+          {
+            label: 'Refunds processed',
+            data: financialByMonthAll.map((m) => m.refunds),
+            borderColor: '#A12632',
+            backgroundColor: 'rgba(161, 38, 50, 0.15)',
+            tension: 0.35,
+            fill: true,
+          },
+        ],
+      };
+    }
+
+    const monthIdx = Number(selectedMonth) - 1;
+    const monthBookingList = trendBookings.filter((b) => {
+      const d = new Date(b.submitted_at);
+      return d.getFullYear() === trendYear && d.getMonth() === monthIdx;
+    });
+
+    const weeks = Array.from({ length: 5 }, (_, i) => ({
+      label: `W${i + 1}`,
+      fees: 0,
+      depositPending: 0,
+      refunds: 0,
+    }));
+
+    monthBookingList.forEach((b) => {
+      const d = new Date(b.submitted_at);
+      const weekIdx = Math.min(4, Math.floor((d.getDate() - 1) / 7));
+      const w = weeks[weekIdx];
+
+      const isVerified = trendPaymentStatusLookup.verifiedIds.has(b.booking_id);
+      const isRefunded = trendPaymentStatusLookup.refundedIds.has(b.booking_id);
+
+      if (REVENUE_BOOKING_STATUSES.includes(b.status) && (isVerified || isRefunded)) {
+        w.fees += Number(b.quoted_rate || 0);
+      }
+
+      if (b.status === 'confirmed' && isVerified) {
+        w.depositPending += Number(b.quoted_deposit || 0);
+      }
+
+      if (isRefunded) {
+        w.refunds += Number(b.quoted_deposit || 0);
+      }
+    });
+
     return {
-      labels: MONTH_NAMES,
+      labels: weeks.map((w) => w.label),
       datasets: [
         {
           label: 'Booking fees',
-          data: financialByMonth.map((m) => m.fees),
+          data: weeks.map((w) => w.fees),
           borderColor: '#7A1F3D',
           backgroundColor: 'rgba(122, 31, 61, 0.15)',
           tension: 0.35,
@@ -664,7 +736,7 @@ export default function MPPReportView() {
         },
         {
           label: 'Deposit pending refund',
-          data: financialByMonth.map((m) => m.depositPending),
+          data: weeks.map((w) => w.depositPending),
           borderColor: '#F2B705',
           backgroundColor: 'rgba(242, 183, 5, 0.15)',
           tension: 0.35,
@@ -672,7 +744,7 @@ export default function MPPReportView() {
         },
         {
           label: 'Refunds processed',
-          data: financialByMonth.map((m) => m.refunds),
+          data: weeks.map((w) => w.refunds),
           borderColor: '#A12632',
           backgroundColor: 'rgba(161, 38, 50, 0.15)',
           tension: 0.35,
@@ -680,7 +752,7 @@ export default function MPPReportView() {
         },
       ],
     };
-  }, [financialByMonth]);
+  }, [financialByMonthAll, trendBookings, trendYear, trendPaymentStatusLookup, selectedMonth]);
 
   const lineOptions = useMemo(
     () => ({
@@ -724,6 +796,16 @@ export default function MPPReportView() {
     }),
     []
   );
+
+  const financialTrendSubtitle =
+    selectedMonth === 'all'
+      ? 'Booking fees, deposits pending refund and refunds per month — ' + trendYear
+      : `Booking fees, deposits pending refund and refunds per week — ${MONTH_NAMES[Number(selectedMonth) - 1]} ${trendYear}`;
+
+  const financialReportSubtitle =
+    selectedMonth === 'all'
+      ? 'Monthly financial summary'
+      : `Financial summary — ${MONTH_NAMES[Number(selectedMonth) - 1]} ${trendYear}`;
 
   return (
     <div className="flex h-screen bg-[#F6F4F5] overflow-hidden relative">
@@ -1006,7 +1088,7 @@ export default function MPPReportView() {
                     <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden mb-6">
                       <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
                         <h2 className="text-sm font-bold text-[#1F1A1C]">Financial trends</h2>
-                        <p className="text-xs text-[#6B6468] mt-0.5">Booking fees, deposits pending refund and refunds per month — {trendYear}</p>
+                        <p className="text-xs text-[#6B6468] mt-0.5">{financialTrendSubtitle}</p>
                       </header>
                       <div className="p-5" style={{ height: 380 }}>
                         <Line data={financialLineData} options={lineOptions} />
@@ -1016,7 +1098,7 @@ export default function MPPReportView() {
                     <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
                       <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
                         <h2 className="text-sm font-bold text-[#1F1A1C]">Financial report</h2>
-                        <p className="text-xs text-[#6B6468] mt-0.5">Monthly financial summary</p>
+                        <p className="text-xs text-[#6B6468] mt-0.5">{financialReportSubtitle}</p>
                       </header>
                       <div className="overflow-x-auto">
                         <table className="w-full text-sm">
