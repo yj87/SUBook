@@ -134,8 +134,8 @@ export default function AvailabilityPlaceholder() {
   const [availabilitySlots, setAvailabilitySlots] = useState([]);
 
   const [month, setMonth] = useState(() => {
-    const localToday = todayKey();
-    const [year, monthNumber] = localToday.split('-').map(Number);
+    const earliest = minimumBookingDate();
+    const [year, monthNumber] = earliest.split('-').map(Number);
     return new Date(year, monthNumber - 1, 1);
   });
 
@@ -159,7 +159,7 @@ const clearSelectionError = () => {
   
   const monthValue = monthKey(month);
   const today = todayKey();
-  const minimumMonth = today.slice(0, 7);
+  const minimumMonth = minimumBookingDate().slice(0, 7);
 
   const currentMonth = useMemo(() => {
     const [year, monthNumber] = monthValue.split('-').map(Number);
