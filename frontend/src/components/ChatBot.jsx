@@ -473,7 +473,7 @@ export default function ChatBot({ isOpen, onClose }) {
       }
     }
 
-    const cacheKey = `chat_cache_v3:${lower}`;
+    const cacheKey = `chat_cache_v4:${lower}`;
     if (!skipCache) {
       try {
         const raw = localStorage.getItem(cacheKey);
