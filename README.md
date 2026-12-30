@@ -25,7 +25,7 @@ flowchart TD
     A --> D["🛡️ MPP Administrator"]
 
     B --> B1["Browse & Book Venues"]
-    B --> B2["Make Payments"]
+    B --> B2["Browse Events"]
 
     C --> C1["Manage Club Bookings"]
     C --> C2["Organize Events"]
