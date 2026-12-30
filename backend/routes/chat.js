@@ -482,11 +482,7 @@ async function buildEventListReply(lastMsg) {
     '| rows:', data.length, '| error:', error?.message || 'none');
 
   if (error) {
-    return {
-      reply: `DEBUG: ${error.code || ''} ${error.message}`,
-      fallback: true,
-      redirects,
-    };
+    return { reply: "I couldn't load events right now. Please try again shortly.", fallback: true, redirects };
   }
   if (!data.length) {
     return {
