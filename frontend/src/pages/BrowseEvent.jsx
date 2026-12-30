@@ -14,7 +14,6 @@ const TIME_FMT = new Intl.DateTimeFormat('en-MY', {
   timeZone: 'Asia/Kuala_Lumpur',
 });
 
-// Fixed category list — matches what the publish-event form offers.
 const ALLOWED_CATEGORIES = [
   'Leadership', 'Award', 'Career', 'Academic', 'Volunteer',
   'Cultural', 'Sustainability', 'Entrepreneurship', 'Sport', 'Donation', 'Innovation',
@@ -33,15 +32,12 @@ function isRegistrationOpen(event) {
   if (!event) return false;
   if (event.activity_status === 'Cancelled') return false;
   if (!event.registration_link) return false;
-
   const start = new Date(`${event.event_date}T${event.start_time}`);
   if (Number.isNaN(start.getTime())) return false;
   if (start <= new Date()) return false;
-
-  if (event.registration_close_date) {
-    if (todayMY() > event.registration_close_date) return false;
+  if (event.registration_close_date && todayMY() > event.registration_close_date) {
+    return false;
   }
-
   return true;
 }
 
@@ -71,7 +67,7 @@ const STATUS_BADGE = {
   Cancelled: { bg: '#FFE5E5', text: '#D32F2F' },
 };
 
-export default function BrowseEvents() {
+export default function BrowseEvent() {
   const navigate = useNavigate();
   const [role, setRole] = useState('student');
   const [events, setEvents] = useState([]);
@@ -118,6 +114,7 @@ export default function BrowseEvents() {
             registration_close_date,
             activity_status,
             category,
+            description,
             clubs ( club_name )
           `)
           .neq('activity_status', 'Cancelled')
@@ -135,7 +132,6 @@ export default function BrowseEvents() {
     return () => { cancelled = true; };
   }, []);
 
-  // Live events (Ongoing + Upcoming only)
   const liveEvents = useMemo(() => {
     return events.filter((e) => {
       const st = computeEventStatus(e);
@@ -239,9 +235,7 @@ export default function BrowseEvents() {
           })}
         </div>
 
-        {loading && (
-          <p className="text-sm text-[#6B6468]">Loading events…</p>
-        )}
+        {loading && <p className="text-sm text-[#6B6468]">Loading events…</p>}
 
         {!loading && error && (
           <div className="rounded-xl border border-red-200 bg-white p-5 text-sm text-red-700">
@@ -258,8 +252,9 @@ export default function BrowseEvents() {
         )}
 
         {!loading && !error && filtered.length > 0 && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch">
             {filtered.map((event) => {
+              const hasLink = !!event.registration_link;
               const open = isRegistrationOpen(event);
               const status = computeEventStatus(event);
               const statusStyle = STATUS_BADGE[status] || STATUS_BADGE.Upcoming;
@@ -269,8 +264,9 @@ export default function BrowseEvents() {
               return (
                 <article
                   key={event.event_id}
-                  className="relative flex flex-col overflow-hidden rounded-xl border border-[#E3DEE0] bg-white"
+                  className="relative flex h-full flex-col overflow-hidden rounded-xl border border-[#E3DEE0] bg-white"
                 >
+                  {/* Status badge — top-left over the poster */}
                   <span
                     className="absolute left-2 top-2 z-10 rounded-full px-2.5 py-1 text-[10px] font-semibold shadow-sm"
                     style={{ backgroundColor: statusStyle.bg, color: statusStyle.text }}
@@ -278,6 +274,7 @@ export default function BrowseEvents() {
                     {status}
                   </span>
 
+                  {/* Poster */}
                   <div className="h-[150px] w-full shrink-0 bg-[#E9DDE1]">
                     {event.poster_url ? (
                       <img
@@ -289,46 +286,53 @@ export default function BrowseEvents() {
                     ) : null}
                   </div>
 
+                  {/* Content */}
                   <div className="flex flex-1 flex-col p-4">
-                    <h2 className="text-base font-bold text-[#1F1A1C] line-clamp-2">
+                    <h2 className="text-base font-bold text-[#1F1A1C] line-clamp-2 min-h-[44px]">
                       {event.event_name}
                     </h2>
 
-                    <p className="mt-1 text-[13px] text-[#6B6468]">
+                    <p className="mt-1 text-[13px] text-[#6B6468] line-clamp-1">
                       {event.clubs?.club_name || 'Club / Society'}
                     </p>
 
-                    <p className="mt-1 text-xs text-[#6B6468]">
+                    <p className="mt-1 text-xs text-[#6B6468] line-clamp-1">
                       {dateLabel} · {timeLabel} · {event.location || 'TBA'}
                     </p>
 
-                    {event.category && (
-                      <p className="mt-1 text-[11px] text-[#7A1F3D] font-semibold">
-                        {event.category}
-                      </p>
-                    )}
+                    <p className="mt-1 text-[11px] font-semibold text-[#7A1F3D] line-clamp-1 min-h-[16px]">
+                      {event.category || '\u00A0'}
+                    </p>
 
-                    <div className="mt-3">
-                      <span
-                        className={`inline-block rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                          open
-                            ? 'bg-[#D4F1DC] text-[#17703A]'
-                            : status === 'Cancelled'
-                              ? 'bg-[#FFE5E5] text-[#D32F2F]'
+                    <p className="mt-2 text-xs text-[#6B6468] line-clamp-2 min-h-[32px]">
+                      {event.description || '\u00A0'}
+                    </p>
+
+                    {/* Registration badge — reserved area */}
+                    <div className="mt-3 min-h-[28px]">
+                      {hasLink ? (
+                        <span
+                          className={`inline-block rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                            open
+                              ? 'bg-[#D4F1DC] text-[#17703A]'
                               : 'bg-[#E5E5E5] text-[#555]'
-                        }`}
-                      >
-                        {open ? 'Registration Open' : 'Registration Closed'}
-                      </span>
+                          }`}
+                        >
+                          {open ? 'Registration Open' : 'Registration Closed'}
+                        </span>
+                      ) : null}
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => navigate(`/events/${event.event_id}`)}
-                      className="mt-5 w-full cursor-pointer rounded-lg bg-[#7A1F3D] py-3 text-[13px] font-semibold text-white hover:bg-[#5c162d] transition-colors"
-                    >
-                      View Details
-                    </button>
+                    {/* Button — mt-auto pins to bottom, pt-4 guarantees gap */}
+                    <div className="mt-auto pt-4">
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/browse-event/${event.event_id}`)}
+                        className="w-full cursor-pointer rounded-lg bg-[#7A1F3D] py-3 text-[13px] font-semibold text-white hover:bg-[#5c162d] transition-colors"
+                      >
+                        View Details
+                      </button>
+                    </div>
                   </div>
                 </article>
               );
