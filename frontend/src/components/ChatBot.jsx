@@ -20,12 +20,12 @@ const PRESET_ANSWERS = {
 
 const PRESET_REDIRECTS = {
   'Venue Recommendations': [{ path: '/venues', label: 'Book Venue' }],
-  'Find Upcoming Events': [{ path: '/events', label: 'Browse Events' }],
+  'Find Upcoming Events': [{ path: '/browse-event', label: 'Browse Events' }],
   'Check Booking Status': [{ path: '/booking-history', label: 'View Booking History' }],
   'Contact MPP': [{ path: '/contact', label: 'Contact MPP' }],
 };
 
-const SKIP_PRESET = new Set(['Check Booking Status']);
+const SKIP_PRESET = new Set(['Check Booking Status', 'Find Upcoming Events']);
 const PERSONAL_QUERY = /booking status|my booking|check booking|recent booking|my recent|status of my/i;
 const FOLLOW_UP = '\n\nIs there anything else I can help you with?';
 
@@ -45,8 +45,6 @@ const QUICK_KEYWORDS = {
   booking: 'To book a venue:\n\n1. Go to **/venues**\n2. Select a venue, date & time\n3. Upload approval letter (clubs only)\n4. Submit and wait for MPP approval\n5. Pay within 24 hours after approval',
   venue: PRESET_ANSWERS['Venue Recommendations'],
   venues: PRESET_ANSWERS['Venue Recommendations'],
-  event: PRESET_ANSWERS['Find Upcoming Events'],
-  events: PRESET_ANSWERS['Find Upcoming Events'],
   mpp: PRESET_ANSWERS['Contact MPP'],
   contact: PRESET_ANSWERS['Contact MPP'],
   lost: PRESET_ANSWERS['Report a Lost Item'],
@@ -88,8 +86,9 @@ const KEYWORD_MAP = {
   hall: ['Venue Recommendations'],
   room: ['Venue Recommendations'],
   studio: ['Venue Recommendations'],
-  recommend: ['Venue Recommendations'],
+  recommend: ['Find Upcoming Events', 'Venue Recommendations'],
   event: ['Find Upcoming Events'],
+  events: ['Find Upcoming Events'],
   activity: ['Find Upcoming Events'],
   club: ['Find Upcoming Events'],
   fee: ['Ask About Booking Fees'],
@@ -109,6 +108,17 @@ const KEYWORD_MAP = {
   help: ['Contact MPP'],
   lost: ['Report a Lost Item'],
   find: ['Report a Lost Item', 'Venue Recommendations'],
+  cultural: ['Find Upcoming Events'],
+  sport: ['Find Upcoming Events'],
+  academic: ['Find Upcoming Events'],
+  career: ['Find Upcoming Events'],
+  leadership: ['Find Upcoming Events'],
+  volunteer: ['Find Upcoming Events'],
+  sustainability: ['Find Upcoming Events'],
+  entrepreneurship: ['Find Upcoming Events'],
+  innovation: ['Find Upcoming Events'],
+  donation: ['Find Upcoming Events'],
+  award: ['Find Upcoming Events'],
 
   'payment method': ['Ask About Booking Fees'],
   'payment methods': ['Ask About Booking Fees'],
@@ -133,6 +143,12 @@ const DOMAIN_PHRASES = [
   'shared venue', 'exclusive venue', 'capacity',
   'duitnow', 'tng', 'touch n go', 'fpx', 'credit card', 'debit card',
   'payment method', 'payment methods', 'how to pay',
+  'cultural', 'sport', 'academic', 'career', 'leadership',
+  'volunteer', 'sustainability', 'entrepreneurship', 'innovation',
+  'donation', 'award',
+  'recommend event', 'recommend an event', 'recommend a cultural event',
+  'recommend a sport event', 'recommend a career event',
+  'event recommendation', 'event recommendations',
 ];
 
 const CORRECTIONS = [
@@ -456,7 +472,7 @@ export default function ChatBot({ isOpen, onClose }) {
       }
     }
 
-    const cacheKey = `chat_cache:${lower}`;
+    const cacheKey = `chat_cache_v3:${lower}`;
     if (!isPersonal) {
       try {
         const raw = localStorage.getItem(cacheKey);
