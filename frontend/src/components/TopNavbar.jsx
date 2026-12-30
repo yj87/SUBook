@@ -211,16 +211,23 @@ export default function TopNavbar({ role, onProfileOpen }) {
             )}
           </div>
 
-          <div className="relative">
-            <button
-              onClick={() => toggleDropdown('events')}
-              className={`flex items-center gap-1 py-4 cursor-pointer transition-colors ${
-                location.pathname.includes('/events') || activeDropdown === 'events' ? "text-[#7A1F3D]" : "hover:text-[#7A1F3D]"
-              }`}
-            >
-              Events
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 15L7 10H17L12 15Z" fill="currentColor"/></svg>
-            </button>
+{/* Events Dropdown */}
+<div className="relative">
+  <button
+    onClick={() => toggleDropdown('events')}
+    className={`flex items-center gap-1 py-4 cursor-pointer transition-colors ${
+      location.pathname.startsWith('/browse-event') ||
+      location.pathname.startsWith('/events') ||
+      activeDropdown === 'events'
+        ? 'text-[#7A1F3D]'
+        : 'hover:text-[#7A1F3D]'
+    }`}
+  >
+    Events
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+      <path d="M12 15L7 10H17L12 15Z" fill="currentColor" />
+    </svg>
+  </button>
             {activeDropdown === 'events' && (
               <div className="absolute top-14 left-0 w-56 bg-white border border-[#E3DEE0] rounded-lg shadow-lg py-1 flex flex-col">
                 {/* Browse Events — Student only */}
