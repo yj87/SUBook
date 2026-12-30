@@ -438,6 +438,7 @@ export default function ChatBot({ isOpen, onClose }) {
     setInput('');
 
     const isPersonal = PERSONAL_QUERY.test(content);
+    const skipCache = isPersonal || /\b(events?|upcoming|recommend\w*|activities|cultural|sport|academic|career|leadership|volunteer|sustainability|entrepreneurship|innovation|donation|award)\b/i.test(content);
 
     const addAssistant = (text, opts = {}) => {
       const finalText = text + FOLLOW_UP;
@@ -473,7 +474,7 @@ export default function ChatBot({ isOpen, onClose }) {
     }
 
     const cacheKey = `chat_cache_v3:${lower}`;
-    if (!isPersonal) {
+    if (!skipCache) {
       try {
         const raw = localStorage.getItem(cacheKey);
         if (raw) {
@@ -514,7 +515,7 @@ export default function ChatBot({ isOpen, onClose }) {
         redirects: data.redirects || [],
       });
 
-      if (!data.fallback && data.reply && !isPersonal) {
+      if (!data.fallback && data.reply && !skipCache) {
         try {
           localStorage.setItem(
             cacheKey,

@@ -407,7 +407,7 @@ async function fetchEventRows({ today = null, category = null, limit = 5 } = {})
     .order('event_date', { ascending: true })
     .limit(limit);
 
-  if (today) query = query.gte('end_date', today);
+    if (today) query = query.or(`end_date.gte.${today},and(end_date.is.null,event_date.gte.${today})`);
   if (category) query = query.eq('category', category);
 
   const { data, error } = await query;
@@ -470,68 +470,38 @@ async function getLiveEventsContext() {
 
 // ── Deterministic event list (no LLM) ─────────────────────────────
 async function buildEventListReply(lastMsg) {
-  if (!supabase) {
-    console.warn('[chat] buildEventListReply: supabase NOT configured');
-    return null;
-  }
-
+  const redirects = [{ path: '/browse-event', label: 'Browse Events' }];
   const today = todayMY();
-
-  const categoryMatch = lastMsg.match(
+  const match = lastMsg.match(
     /\b(cultural|sport|academic|career|leadership|volunteer|sustainability|entrepreneurship|innovation|donation|award)\b/
   );
-  const category = categoryMatch
-    ? categoryMatch[1].charAt(0).toUpperCase() + categoryMatch[1].slice(1)
-    : null;
+  const category = match ? match[1].charAt(0).toUpperCase() + match[1].slice(1) : null;
 
-  console.log('[chat] buildEventListReply → today:', today, '| category:', category);
-
-  let { data, error } = await fetchEventRows({ today, category, limit: 5 });
-  console.log('[chat] primary → rows:', data?.length || 0, '| error:', error?.message || 'none');
-
-  if ((!data || data.length === 0) && !error) {
-    console.log('[chat] retry without end_date filter');
-    const retry = await fetchEventRows({ today: null, category, limit: 5 });
-    data = retry.data; error = retry.error;
-    console.log('[chat] retry no-date → rows:', data?.length || 0);
-  }
-
-  if ((!data || data.length === 0) && !error && category) {
-    console.log('[chat] retry without category');
-    const retry2 = await fetchEventRows({ today: null, category: null, limit: 5 });
-    data = retry2.data; error = retry2.error;
-    console.log('[chat] retry no-category → rows:', data?.length || 0);
-  }
+  const { data, error } = await fetchEventRows({ today, category, limit: 5 });
+  console.log('[chat] events → today:', today, '| category:', category,
+    '| rows:', data.length, '| error:', error?.message || 'none');
 
   if (error) {
-    console.warn('[chat] buildEventListReply error:', error.message);
-    return null;
+    return { reply: "I couldn't load events right now. Please try again shortly.", fallback: true, redirects };
   }
-
-  if (!data?.length) {
+  if (!data.length) {
     return {
-      reply: category
-        ? `No ${category} events found right now.`
-        : 'No upcoming events found right now.',
+      reply: category ? `No upcoming ${category} events found right now.` : 'No upcoming events found right now.',
       fallback: false,
-      redirects: [{ path: '/browse-event', label: 'Browse Events' }],
+      redirects,
     };
   }
 
-  const lines = data
-    .map((e, i) => {
-      const windowLabel = formatEventWindow(e);
-      const regOpen =
-        e.registration_link &&
-        (!e.registration_close_date || today <= e.registration_close_date);
-      return `${i + 1}. **${e.event_name}** — ${e.category || 'Uncategorized'}\n   ${windowLabel}\n   ${e.location || 'TBA'}${regOpen ? ' · Registration open' : ''}`;
-    })
-    .join('\n\n');
+  const lines = data.map((e, i) => {
+    const regOpen = e.registration_link &&
+      (!e.registration_close_date || today <= e.registration_close_date);
+    return `${i + 1}. **${e.event_name}** — ${e.category || 'Uncategorized'}\n   ${formatEventWindow(e)}\n   ${e.location || 'TBA'}${regOpen ? ' · Registration open' : ''}`;
+  }).join('\n\n');
 
   return {
     reply: `${category ? `Here are the upcoming ${category} events:` : 'Here are the upcoming events:'}\n\n${lines}`,
     fallback: false,
-    redirects: [{ path: '/browse-event', label: 'Browse Events' }],
+    redirects,
   };
 }
 
@@ -574,13 +544,18 @@ router.post('/api/chat', async (req, res) => {
   const lastMsg = messages[messages.length - 1].content.toLowerCase().trim();
   const isPersonalQuery = /booking status|my booking|check booking|recent booking|my recent|status of my/.test(lastMsg);
 
-  const isEventQuery =
-    /\b(events?|upcoming|recommend(?:ation)?s?|activities)\b/.test(lastMsg) ||
-    /\b(cultural|sport|academic|career|leadership|volunteer|sustainability|entrepreneurship|innovation|donation|award)\b/.test(lastMsg);
+  const isVenueQuery = /\b(venues?|halls?|rooms?|studio)\b/.test(lastMsg);
 
-  if (isEventQuery && !isPersonalQuery) {
+  if (isEventQuery && !isPersonalQuery && !isVenueQuery) {
     const deterministic = await buildEventListReply(lastMsg);
     if (deterministic) return res.json(deterministic);
+  }
+
+  if (!isPersonalQuery && !isEventQuery) {
+    const cached = CACHE.get(lastMsg);
+    if (cached && Date.now() - cached.ts < CACHE_TTL) {
+      return res.json(cached.payload);
+    }
   }
 
   if (!isPersonalQuery) {
@@ -649,7 +624,7 @@ router.post('/api/chat', async (req, res) => {
 
     if (isFallback) {
       const payload = buildFallbackResponse();
-      if (!isPersonalQuery) CACHE.set(lastMsg, { payload, ts: Date.now() });
+      if (!isPersonalQuery && !isEventQuery) CACHE.set(lastMsg, { payload, ts: Date.now() });
       return res.json(payload);
     }
 
