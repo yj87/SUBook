@@ -257,14 +257,14 @@ export default function PublishedEventsListPage() {
                               {canEdit && (
                                 <button
                                   onClick={() => navigate(`/club/events/${ev.event_id}/edit`)}
-                                  className="px-4 py-2 rounded-lg bg-[#7A1F3D] text-white text-sm font-semibold hover:bg-[#651830]"
+                                  className="flex-1 rounded-lg bg-[#7A1F3D] px-4 py-2 text-sm font-semibold text-white hover:bg-[#651830] cursor-pointer"
                                 >
                                   Edit
                                 </button>
                               )}
                               <button
                                 onClick={() => navigate(`/club/events/${ev.event_id}`)}
-                                className="px-4 py-2 rounded-lg border border-[#E3DEE0] bg-white text-[#1F1A1C] text-sm font-semibold hover:bg-[#F6F4F5]"
+                                className="flex-1 rounded-lg border border-[#E3DEE0] bg-[#C4C4C4] px-4 py-2 text-sm font-semibold text-[#1F1A1C] hover:bg-[#b5b5b5] cursor-pointer"
                               >
                                 View
                               </button>
@@ -272,7 +272,7 @@ export default function PublishedEventsListPage() {
                                 <button
                                   onClick={() => setConfirmCancelEvent(ev)}
                                   disabled={cancellingId === ev.event_id}
-                                  className="flex-1 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-[#A12632] hover:bg-red-100 disabled:opacity-50 cursor-pointer"
+                                  className="flex-1 rounded-lg border border-red-300 bg-red-50 px-4 py-2 text-sm font-semibold text-[#A12632] hover:bg-red-100 disabled:opacity-50 cursor-pointer"
                                 >
                                   {cancellingId === ev.event_id ? '…' : 'Cancel'}
                                 </button>
