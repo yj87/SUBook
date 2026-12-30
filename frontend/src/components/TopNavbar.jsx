@@ -226,7 +226,7 @@ export default function TopNavbar({ role, onProfileOpen }) {
                 {/* Browse Events — Student only */}
                 {isStudent && (
                   <button
-                    onClick={() => { navigate('/events'); setActiveDropdown(null); }}
+                    onClick={() => { navigate('/browse-event'); setActiveDropdown(null); }}
                     className="text-left px-4 py-3 hover:bg-[#FAF3F6] text-sm font-semibold text-[#1F1A1C] cursor-pointer"
                   >
                     Browse Events
