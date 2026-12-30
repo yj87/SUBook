@@ -544,21 +544,22 @@ router.post('/api/chat', async (req, res) => {
   const lastMsg = messages[messages.length - 1].content.toLowerCase().trim();
   const isPersonalQuery = /booking status|my booking|check booking|recent booking|my recent|status of my/.test(lastMsg);
 
+  const isEventQuery =
+    /\b(events?|upcoming|recommend(?:ation)?s?|activities)\b/.test(lastMsg) ||
+    /\b(cultural|sport|academic|career|leadership|volunteer|sustainability|entrepreneurship|innovation|donation|award)\b/.test(lastMsg);
+
   const isVenueQuery = /\b(venues?|halls?|rooms?|studio)\b/.test(lastMsg);
 
-  if (isEventQuery && !isPersonalQuery && !isVenueQuery) {
-    const deterministic = await buildEventListReply(lastMsg);
-    if (deterministic) return res.json(deterministic);
+  try {
+    if (isEventQuery && !isPersonalQuery && !isVenueQuery) {
+      return res.json(await buildEventListReply(lastMsg));
+    }
+  } catch (err) {
+    console.error('[chat] event list error:', err);
+    return res.json(buildServiceBusyResponse());
   }
 
   if (!isPersonalQuery && !isEventQuery) {
-    const cached = CACHE.get(lastMsg);
-    if (cached && Date.now() - cached.ts < CACHE_TTL) {
-      return res.json(cached.payload);
-    }
-  }
-
-  if (!isPersonalQuery) {
     const cached = CACHE.get(lastMsg);
     if (cached && Date.now() - cached.ts < CACHE_TTL) {
       return res.json(cached.payload);
@@ -639,7 +640,7 @@ router.post('/api/chat', async (req, res) => {
     reply = reply.replace('[FALLBACK]', '').trim();
 
     const payload = { reply, fallback: false, redirects };
-    if (!isPersonalQuery) CACHE.set(lastMsg, { payload, ts: Date.now() });
+    if (!isPersonalQuery && !isEventQuery) CACHE.set(lastMsg, { payload, ts: Date.now() });
     return res.json(payload);
   } catch (err) {
     console.error('[chat] Gemini error:', err);
