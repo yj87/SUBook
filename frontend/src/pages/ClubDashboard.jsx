@@ -216,7 +216,7 @@ export default function ClubDashboard() {
                     <button
                       key={ev.event_id}
                       type="button"
-                      onClick={() => navigate(`/events/${ev.event_id}`)}
+                      onClick={() => navigate(`/club/events/${ev.event_id}/edit`)}
                       className="group relative flex-1 rounded-xl overflow-hidden border border-[#E3DEE0] bg-white cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#7A1F3D]"
                       aria-label={`View ${ev.event_name || 'event'} details`}
                     >
