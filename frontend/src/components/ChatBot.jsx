@@ -25,7 +25,7 @@ const PRESET_REDIRECTS = {
   'Contact MPP': [{ path: '/contact', label: 'Contact MPP' }],
 };
 
-const SKIP_PRESET = new Set(['Check Booking Status']);
+const SKIP_PRESET = new Set(['Check Booking Status', 'Find Upcoming Events']);
 const PERSONAL_QUERY = /booking status|my booking|check booking|recent booking|my recent|status of my/i;
 const FOLLOW_UP = '\n\nIs there anything else I can help you with?';
 
@@ -43,8 +43,6 @@ const QUICK_KEYWORDS = {
   'can have club discount?': 'SUBook does not currently offer extra club discounts beyond the standard club rate. Standard rates apply.',
   book: 'To book a venue:\n\n1. Go to **/venues**\n2. Select a venue, date & time\n3. Upload approval letter (clubs only)\n4. Submit and wait for MPP approval\n5. Pay within 24 hours after approval\n\nBookings require at least **3 calendar days** advance notice.',
   booking: 'To book a venue:\n\n1. Go to **/venues**\n2. Select a venue, date & time\n3. Upload approval letter (clubs only)\n4. Submit and wait for MPP approval\n5. Pay within 24 hours after approval',
-  event: PRESET_ANSWERS['Find Upcoming Events'],
-  events: PRESET_ANSWERS['Find Upcoming Events'],
   venue: PRESET_ANSWERS['Venue Recommendations'],
   venues: PRESET_ANSWERS['Venue Recommendations'],
   mpp: PRESET_ANSWERS['Contact MPP'],
@@ -78,24 +76,7 @@ const QUICK_KEYWORDS = {
   'dance studio': '**Dance Studio** — capacity 30, exclusive venue (club approval letter needed). Book at /venues.',
   'seminar hall': '**Seminar Hall** — capacity 100, exclusive venue (club approval letter needed). Book at /venues.',
   'small meeting room': '**Small Meeting Room** — capacity 13, exclusive venue (club approval letter needed). Book at /venues.',
-
-  cultural: 'Cultural events — ask me "recommend a cultural event" and I\'ll list matching events from the database.',
-  sport: 'Sport events — ask me "recommend a sport event" and I\'ll list matching events from the database.',
-  academic: 'Academic events — ask me "recommend an academic event" and I\'ll list matching events from the database.',
-  career: 'Career events — ask me "recommend a career event" and I\'ll list matching events from the database.',
-  leadership: 'Leadership events — ask me "recommend a leadership event" and I\'ll list matching events from the database.',
-  volunteer: 'Volunteer events — ask me "recommend a volunteer event" and I\'ll list matching events from the database.',
-  sustainability: 'Sustainability events — ask me "recommend a sustainability event" and I\'ll list matching events from the database.',
-  entrepreneurship: 'Entrepreneurship events — ask me "recommend an entrepreneurship event" and I\'ll list matching events from the database.',
-  innovation: 'Innovation events — ask me "recommend an innovation event" and I\'ll list matching events from the database.',
-  donation: 'Donation events — ask me "recommend a donation event" and I\'ll list matching events from the database.',
-  award: 'Award events — ask me "recommend an award event" and I\'ll list matching events from the database.',
 };
-
-const CATEGORY_KEYWORDS = new Set([
-  'cultural', 'sport', 'academic', 'career', 'leadership', 'volunteer',
-  'sustainability', 'entrepreneurship', 'innovation', 'donation', 'award',
-]);
 
 const SUGGESTIONS = Object.keys(PRESET_ANSWERS);
 const CACHE_TTL = 24 * 60 * 60 * 1000;
@@ -105,8 +86,9 @@ const KEYWORD_MAP = {
   hall: ['Venue Recommendations'],
   room: ['Venue Recommendations'],
   studio: ['Venue Recommendations'],
-  recommend: ['Venue Recommendations'],
+  recommend: ['Find Upcoming Events', 'Venue Recommendations'],
   event: ['Find Upcoming Events'],
+  events: ['Find Upcoming Events'],
   activity: ['Find Upcoming Events'],
   club: ['Find Upcoming Events'],
   fee: ['Ask About Booking Fees'],
@@ -479,10 +461,7 @@ export default function ChatBot({ isOpen, onClose }) {
       const cleaned = lower.replace(/[?.!]+$/g, '').trim();
 
       if (QUICK_KEYWORDS[cleaned]) {
-        const isCategory = CATEGORY_KEYWORDS.has(cleaned);
-        addAssistant(QUICK_KEYWORDS[cleaned], {
-          redirects: isCategory ? [{ path: '/browse-event', label: 'Browse Events' }] : [],
-        });
+        addAssistant(QUICK_KEYWORDS[cleaned]);
         return;
       }
 
@@ -492,7 +471,7 @@ export default function ChatBot({ isOpen, onClose }) {
       }
     }
 
-    const cacheKey = `chat_cache:${lower}`;
+    const cacheKey = `chat_cache_v2:${lower}`;
     if (!isPersonal) {
       try {
         const raw = localStorage.getItem(cacheKey);

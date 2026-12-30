@@ -187,9 +187,9 @@ Use this live data to answer questions about:
 - How many attendees are expected for a booking
 - Which venues are busy or free (based on listed bookings)
 - The logged-in user's own booking status (including all recently updated bookings)
-- **What campus events are coming up or ongoing**
-- **Event recommendations by category** (e.g. "recommend a cultural event", "any sport events?", "career events this month?")
-- **Event details** (date/time, location, club organizer, registration link, registration closing date)
+- What campus events are coming up or ongoing
+- Event recommendations by category (e.g. "recommend a cultural event", "any sport events?", "career events this month?")
+- Event details (date/time, location, club organizer, registration link, registration closing date)
 Do NOT invent dates, times, attendees, or events. If the data is not in CURRENT VENUES, CURRENT BOOKINGS, USER'S RECENT BOOKINGS, or CURRENT EVENTS, say so and use [FALLBACK] if unsure.
 
 When the user asks about their own booking status:
@@ -198,14 +198,19 @@ When the user asks about their own booking status:
 - Always append [REDIRECT:/booking-history|View Booking History] at the end.
 - If there are no personal bookings listed, tell them they have none yet and append [REDIRECT:/venues|Book a Venue].
 
-When the user asks for event recommendations or events by category:
-- Recommend up to 5 matching events from CURRENT EVENTS, prioritizing **Upcoming** and **Ongoing** events (skip Past/Cancelled unless the user specifically asks for them).
+When the user asks for upcoming events, event recommendations, or events by category:
+- ALWAYS list events from CURRENT EVENTS. Never reply with a generic hint like "check the dashboard" — the user wants to see actual events right now.
+- Prioritize Upcoming and Ongoing events. Skip Past/Cancelled unless the user explicitly asks for them.
 - If the user specifies a category (e.g. "Cultural", "Sport", "Career"), filter to that exact category.
-- If the user asks for "events near me", "this week", or "this weekend", filter by date window when sensible.
-- Always include: event name, category, date/time window (copy the exact format), location, and club organizer.
-- If an event has a registration link and registration is still open, mention "Registration open".
-- Append [REDIRECT:/browse-event|Browse Events] at the end.
-- If no matching events exist, say so and suggest checking the Events page.
+- If the user says "this week", "this weekend", or "today", filter by date window.
+- List up to 5 events using a NUMBERED list. For each event show:
+  1. **Event Name** — Category
+     Date/Time window (copy the exact format from CURRENT EVENTS)
+     Location · Organized by <club>
+     (If registration link exists and is still open, add: "Registration open")
+- If no matching events exist, say "No matching events found right now." and append [REDIRECT:/browse-event|Browse Events].
+- If there are events, ALWAYS append [REDIRECT:/browse-event|Browse Events] at the end.
+- Do NOT say "Check the dashboard" or "Click Events in the top navigation bar". That is wrong — the events are right here in CURRENT EVENTS.
 
 When the user asks about a specific event by name:
 - If found in CURRENT EVENTS, give a concise summary: date/time, location, category, organizer, attendees, registration info.
@@ -365,7 +370,7 @@ async function getUserBookingsContext(authToken) {
   }
 }
 
-// ── Live Events (Upcoming + Ongoing, plus optional category/date filter) ──
+// ── Live Events (Upcoming + Ongoing, plus recent Past) ────────────
 async function getLiveEventsContext() {
   if (!supabase) return '';
 
@@ -376,7 +381,6 @@ async function getLiveEventsContext() {
       year: 'numeric', month: '2-digit', day: '2-digit',
     }).format(now);
 
-    // Fetch upcoming + ongoing first; then a small slice of recent past events for context
     const { data: active, error: activeErr } = await supabase
       .from('events')
       .select(`
@@ -433,6 +437,65 @@ async function getLiveEventsContext() {
   }
 }
 
+// ── Deterministic event list formatter (no LLM call) ──────────────
+async function buildEventListReply(lastMsg) {
+  if (!supabase) return null;
+
+  const now = new Date();
+  const todayMY = new Intl.DateTimeFormat('en-CA', {
+    timeZone: MY_TZ,
+    year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(now);
+
+  const categoryMatch = lastMsg.match(/\b(cultural|sport|academic|career|leadership|volunteer|sustainability|entrepreneurship|innovation|donation|award)\b/);
+  const category = categoryMatch
+    ? categoryMatch[1].charAt(0).toUpperCase() + categoryMatch[1].slice(1)
+    : null;
+
+  let query = supabase
+    .from('events')
+    .select(`
+      event_name, category, event_date, end_date,
+      start_time, end_time, location, expected_attendees,
+      activity_status, registration_link, registration_close_date,
+      clubs ( club_name )
+    `)
+    .in('activity_status', ['Upcoming', 'Ongoing'])
+    .gte('end_date', todayMY)
+    .order('event_date', { ascending: true })
+    .limit(5);
+
+  if (category) query = query.eq('category', category);
+
+  const { data, error } = await query;
+  if (error) {
+    console.warn('[chat] buildEventListReply failed:', error.message);
+    return null;
+  }
+  if (!data?.length) {
+    return {
+      reply: category
+        ? `No ${category} events found right now.`
+        : 'No upcoming events found right now.',
+      fallback: false,
+      redirects: [{ path: '/browse-event', label: 'Browse Events' }],
+    };
+  }
+
+  const lines = data.map((e, i) => {
+    const club = e.clubs?.club_name || '—';
+    const windowLabel = formatEventWindow(e);
+    const regOpen = e.registration_link && (!e.registration_close_date || todayMY <= e.registration_close_date);
+    return `${i + 1}. **${e.event_name}** — ${e.category || 'Uncategorized'}\n   ${windowLabel}\n   ${e.location || 'TBA'} · Organized by ${club}${regOpen ? ' · Registration open' : ''}`;
+  }).join('\n\n');
+
+  return {
+    reply: `${category ? `Here are the upcoming ${category} events:` : 'Here are the upcoming events:'}\n\n${lines}`,
+    fallback: false,
+    redirects: [{ path: '/browse-event', label: 'Browse Events' }],
+  };
+}
+
 // ── Fallbacks ─────────────────────────────────────────────────────
 function buildFallbackResponse() {
   return {
@@ -471,6 +534,12 @@ router.post('/api/chat', async (req, res) => {
 
   const lastMsg = messages[messages.length - 1].content.toLowerCase().trim();
   const isPersonalQuery = /booking status|my booking|check booking|recent booking|my recent|status of my/.test(lastMsg);
+  const isEventQuery = /upcoming event|recommend.*event|find.*event|show.*event|list.*event|events? (?:this|next|for|in)|any (?:cultural|sport|academic|career|leadership|volunteer|sustainability|entrepreneurship|innovation|donation|award)|\b(cultural|sport|academic|career|leadership|volunteer|sustainability|entrepreneurship|innovation|donation|award)\b.*event|^events?$/.test(lastMsg);
+
+  if (isEventQuery && !isPersonalQuery) {
+    const deterministic = await buildEventListReply(lastMsg);
+    if (deterministic) return res.json(deterministic);
+  }
 
   if (!isPersonalQuery) {
     const cached = CACHE.get(lastMsg);
@@ -517,7 +586,7 @@ router.post('/api/chat', async (req, res) => {
         const generatePromise = ai.models.generateContent({
           model: modelName,
           contents,
-          config: { temperature: 0.1, maxOutputTokens: 450 },
+          config: { temperature: 0.1, maxOutputTokens: 600 },
         });
         result = await Promise.race([generatePromise, timeoutPromise]);
         break;
