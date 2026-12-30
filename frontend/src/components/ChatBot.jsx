@@ -211,6 +211,10 @@ function FormattedText({ text }) {
       );
       return;
     }
+    if (/^\s{3}\S/.test(line)) {
+      elements.push(<div key={idx} className="pl-6">{renderInline(line.trim())}</div>);
+      return;
+    }
 
     if (line.trim() === '') {
       elements.push(<div key={idx} className="h-2" />);

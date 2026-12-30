@@ -477,29 +477,58 @@ async function buildEventListReply(lastMsg) {
   );
   const category = match ? match[1].charAt(0).toUpperCase() + match[1].slice(1) : null;
 
-  const { data, error } = await fetchEventRows({ today, category, limit: 5 });
-  console.log('[chat] events → today:', today, '| category:', category,
-    '| rows:', data.length, '| error:', error?.message || 'none');
-
+  const { data, error } = await fetchEventRows({ today, category, limit: 50 });
   if (error) {
     return { reply: "I couldn't load events right now. Please try again shortly.", fallback: true, redirects };
   }
-  if (!data.length) {
+
+  // Current Malaysia date and time, e.g. 2026-12-30T18:27
+  const clock = new Intl.DateTimeFormat('en-GB', {
+    timeZone: MY_TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).format(new Date());
+  const now = `${today}T${clock}`;
+  const startOf = (e) => `${e.event_date}T${e.start_time.slice(0, 5)}`;
+  const endOf = (e) => `${e.end_date}T${e.end_time.slice(0, 5)}`;
+
+  const active = data
+    .filter((e) => endOf(e) >= now)
+    .sort((a, b) => startOf(a).localeCompare(startOf(b)));
+
+  if (!active.length) {
     return {
-      reply: category ? `No upcoming ${category} events found right now.` : 'No upcoming events found right now.',
+      reply: `No ongoing or upcoming ${category ? `${category} ` : ''}events right now.`,
       fallback: false,
       redirects,
     };
   }
 
-  const lines = data.map((e, i) => {
-    const regOpen = e.registration_link &&
-      (!e.registration_close_date || today <= e.registration_close_date);
-    return `${i + 1}. **${e.event_name}** — ${e.category || 'Uncategorized'}\n   ${formatEventWindow(e)}\n   ${e.location || 'TBA'}${regOpen ? ' · Registration open' : ''}`;
-  }).join('\n\n');
+  const date = (d) => DATE_FMT.format(new Date(`${d}T12:00:00+08:00`));
+  const time = (t) => TIME_FMT.format(new Date(`2000-01-01T${t.slice(0, 5)}:00+08:00`));
+
+  const section = (title, list) => {
+    if (!list.length) return `**${title} (0)**\nNone at the moment.`;
+    const items = list.map((e, i) => {
+      const dates = e.event_date === e.end_date
+        ? date(e.event_date)
+        : `${date(e.event_date)} – ${date(e.end_date)}`;
+      const regOpen = e.registration_link && today <= e.registration_close_date;
+      return [
+        `${i + 1}. **${e.event_name}**`,
+        `   Category: ${e.category || 'Uncategorized'}`,
+        `   Date: ${dates}`,
+        `   Time: ${time(e.start_time)} – ${time(e.end_time)}`,
+        `   Venue: ${e.location || 'TBA'}`,
+        ...(regOpen ? ['   Registration: Open'] : []),
+      ].join('\n');
+    });
+    return `**${title} (${list.length})**\n\n${items.join('\n\n')}`;
+  };
 
   return {
-    reply: `${category ? `Here are the upcoming ${category} events:` : 'Here are the upcoming events:'}\n\n${lines}`,
+    reply: [
+      section('Ongoing events', active.filter((e) => startOf(e) <= now)),
+      section('Upcoming events', active.filter((e) => startOf(e) > now)),
+    ].join('\n\n'),
     fallback: false,
     redirects,
   };
