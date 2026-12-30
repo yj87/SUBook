@@ -36,6 +36,7 @@ import PublishedEventsListPage from './pages/PublishedEventsListPage';
 import EditEventPage from './pages/EditEventPage';
 import VenueManagementPage from './pages/VenueManagement';
 import ManageVenuePage from './pages/ManageVenuePage';
+import BrowseEventPage from './pages/BrowseEvent';
 
 // Role-aware /faq redirect: students → /student-faq, club reps → /club-faq
 function FAQRedirect() {
@@ -110,6 +111,7 @@ function App() {
         <Route element={<ProtectedRoute allowedRoles={['student']} />}>
           <Route path="/student-dashboard" element={<StudentDashboard />} />
           <Route path="/student-faq" element={<StudentFAQPage />} />
+          <Route path="/browse-event" element={<BrowseEventPage />} />
         </Route>
 
         {/* CLUB REPRESENTATIVE ROUTES ONLY */}

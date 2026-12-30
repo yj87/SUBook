@@ -125,7 +125,7 @@ export default function StudentDashboard() {
             >
               Book Venue
             </button>
-            <button className="border border-white text-white font-semibold text-[13px] w-[160px] py-3 rounded-lg hover:bg-white/10 transition-colors flex justify-center items-center cursor-pointer">
+            <button onClick={() => window.location.href = '/browse-event'} className="border border-white text-white font-semibold text-[13px] w-[160px] py-3 rounded-lg hover:bg-white/10 transition-colors flex justify-center items-center cursor-pointer">
               Browse Events
             </button>
           </div>
