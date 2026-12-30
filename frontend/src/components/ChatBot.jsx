@@ -20,7 +20,7 @@ const PRESET_ANSWERS = {
 
 const PRESET_REDIRECTS = {
   'Venue Recommendations': [{ path: '/venues', label: 'Book Venue' }],
-  'Find Upcoming Events': [{ path: '/events', label: 'Browse Events' }],
+  'Find Upcoming Events': [{ path: '/browse-event', label: 'Browse Events' }],
   'Check Booking Status': [{ path: '/booking-history', label: 'View Booking History' }],
   'Contact MPP': [{ path: '/contact', label: 'Contact MPP' }],
 };
@@ -43,10 +43,10 @@ const QUICK_KEYWORDS = {
   'can have club discount?': 'SUBook does not currently offer extra club discounts beyond the standard club rate. Standard rates apply.',
   book: 'To book a venue:\n\n1. Go to **/venues**\n2. Select a venue, date & time\n3. Upload approval letter (clubs only)\n4. Submit and wait for MPP approval\n5. Pay within 24 hours after approval\n\nBookings require at least **3 calendar days** advance notice.',
   booking: 'To book a venue:\n\n1. Go to **/venues**\n2. Select a venue, date & time\n3. Upload approval letter (clubs only)\n4. Submit and wait for MPP approval\n5. Pay within 24 hours after approval',
-  venue: PRESET_ANSWERS['Venue Recommendations'],
-  venues: PRESET_ANSWERS['Venue Recommendations'],
   event: PRESET_ANSWERS['Find Upcoming Events'],
   events: PRESET_ANSWERS['Find Upcoming Events'],
+  venue: PRESET_ANSWERS['Venue Recommendations'],
+  venues: PRESET_ANSWERS['Venue Recommendations'],
   mpp: PRESET_ANSWERS['Contact MPP'],
   contact: PRESET_ANSWERS['Contact MPP'],
   lost: PRESET_ANSWERS['Report a Lost Item'],
@@ -78,7 +78,24 @@ const QUICK_KEYWORDS = {
   'dance studio': '**Dance Studio** — capacity 30, exclusive venue (club approval letter needed). Book at /venues.',
   'seminar hall': '**Seminar Hall** — capacity 100, exclusive venue (club approval letter needed). Book at /venues.',
   'small meeting room': '**Small Meeting Room** — capacity 13, exclusive venue (club approval letter needed). Book at /venues.',
+
+  cultural: 'Cultural events — ask me "recommend a cultural event" and I\'ll list matching events from the database.',
+  sport: 'Sport events — ask me "recommend a sport event" and I\'ll list matching events from the database.',
+  academic: 'Academic events — ask me "recommend an academic event" and I\'ll list matching events from the database.',
+  career: 'Career events — ask me "recommend a career event" and I\'ll list matching events from the database.',
+  leadership: 'Leadership events — ask me "recommend a leadership event" and I\'ll list matching events from the database.',
+  volunteer: 'Volunteer events — ask me "recommend a volunteer event" and I\'ll list matching events from the database.',
+  sustainability: 'Sustainability events — ask me "recommend a sustainability event" and I\'ll list matching events from the database.',
+  entrepreneurship: 'Entrepreneurship events — ask me "recommend an entrepreneurship event" and I\'ll list matching events from the database.',
+  innovation: 'Innovation events — ask me "recommend an innovation event" and I\'ll list matching events from the database.',
+  donation: 'Donation events — ask me "recommend a donation event" and I\'ll list matching events from the database.',
+  award: 'Award events — ask me "recommend an award event" and I\'ll list matching events from the database.',
 };
+
+const CATEGORY_KEYWORDS = new Set([
+  'cultural', 'sport', 'academic', 'career', 'leadership', 'volunteer',
+  'sustainability', 'entrepreneurship', 'innovation', 'donation', 'award',
+]);
 
 const SUGGESTIONS = Object.keys(PRESET_ANSWERS);
 const CACHE_TTL = 24 * 60 * 60 * 1000;
@@ -109,6 +126,17 @@ const KEYWORD_MAP = {
   help: ['Contact MPP'],
   lost: ['Report a Lost Item'],
   find: ['Report a Lost Item', 'Venue Recommendations'],
+  cultural: ['Find Upcoming Events'],
+  sport: ['Find Upcoming Events'],
+  academic: ['Find Upcoming Events'],
+  career: ['Find Upcoming Events'],
+  leadership: ['Find Upcoming Events'],
+  volunteer: ['Find Upcoming Events'],
+  sustainability: ['Find Upcoming Events'],
+  entrepreneurship: ['Find Upcoming Events'],
+  innovation: ['Find Upcoming Events'],
+  donation: ['Find Upcoming Events'],
+  award: ['Find Upcoming Events'],
 
   'payment method': ['Ask About Booking Fees'],
   'payment methods': ['Ask About Booking Fees'],
@@ -133,6 +161,11 @@ const DOMAIN_PHRASES = [
   'shared venue', 'exclusive venue', 'capacity',
   'duitnow', 'tng', 'touch n go', 'fpx', 'credit card', 'debit card',
   'payment method', 'payment methods', 'how to pay',
+  'cultural', 'sport', 'academic', 'career', 'leadership',
+  'volunteer', 'sustainability', 'entrepreneurship', 'innovation',
+  'donation', 'award',
+  'recommend event', 'recommend an event', 'recommend a cultural event',
+  'recommend a sport event', 'recommend a career event',
 ];
 
 const CORRECTIONS = [
@@ -446,7 +479,10 @@ export default function ChatBot({ isOpen, onClose }) {
       const cleaned = lower.replace(/[?.!]+$/g, '').trim();
 
       if (QUICK_KEYWORDS[cleaned]) {
-        addAssistant(QUICK_KEYWORDS[cleaned]);
+        const isCategory = CATEGORY_KEYWORDS.has(cleaned);
+        addAssistant(QUICK_KEYWORDS[cleaned], {
+          redirects: isCategory ? [{ path: '/browse-event', label: 'Browse Events' }] : [],
+        });
         return;
       }
 
