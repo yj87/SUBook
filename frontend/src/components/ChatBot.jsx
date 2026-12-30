@@ -148,6 +148,7 @@ const DOMAIN_PHRASES = [
   'donation', 'award',
   'recommend event', 'recommend an event', 'recommend a cultural event',
   'recommend a sport event', 'recommend a career event',
+  'event recommendation', 'event recommendations',
 ];
 
 const CORRECTIONS = [
@@ -471,7 +472,7 @@ export default function ChatBot({ isOpen, onClose }) {
       }
     }
 
-    const cacheKey = `chat_cache_v2:${lower}`;
+    const cacheKey = `chat_cache_v3:${lower}`;
     if (!isPersonal) {
       try {
         const raw = localStorage.getItem(cacheKey);
