@@ -407,7 +407,7 @@ async function fetchEventRows({ today = null, category = null, limit = 5 } = {})
     .order('event_date', { ascending: true })
     .limit(limit);
 
-    if (today) query = query.or(`end_date.gte.${today},and(end_date.is.null,event_date.gte.${today})`);
+  if (today) query = query.gte('end_date', today);
   if (category) query = query.eq('category', category);
 
   const { data, error } = await query;
@@ -482,7 +482,11 @@ async function buildEventListReply(lastMsg) {
     '| rows:', data.length, '| error:', error?.message || 'none');
 
   if (error) {
-    return { reply: "I couldn't load events right now. Please try again shortly.", fallback: true, redirects };
+    return {
+      reply: `DEBUG: ${error.code || ''} ${error.message}`,
+      fallback: true,
+      redirects,
+    };
   }
   if (!data.length) {
     return {
