@@ -33,13 +33,12 @@ import PaymentHistoryPage from './pages/MPPTransactionHistory';
 import BookingDetailsPage from './pages/BookingDetailsPage';
 import PublishEventPage from './pages/PublishEventPage';
 import PublishedEventsListPage from './pages/PublishedEventsListPage';
-import EditEventPage from './pages/EditEventPage';
+import ViewEventPage from './pages/ViewEventPage';
 import VenueManagementPage from './pages/VenueManagement';
 import ManageVenuePage from './pages/ManageVenuePage';
 import BrowseEventPage from './pages/BrowseEvent';
 import EventDetails from './pages/EventDetails';
 
-// Role-aware /faq redirect: students → /student-faq, club reps → /club-faq
 function FAQRedirect() {
   const navigate = useNavigate();
 
@@ -123,7 +122,7 @@ function App() {
           <Route path="/club/events" element={<PublishedEventsListPage />} />
           <Route path="/club/events/new" element={<PublishEventPage />} />
           <Route path="/club/events/:eventId/edit" element={<PublishEventPage />} />
-          <Route path="/events/:eventId" element={<EditEventPage />} />
+          <Route path="/club/events/:eventId" element={<ViewEventPage />} />
         </Route>
 
         {/* MPP ADMIN ROUTES ONLY */}
