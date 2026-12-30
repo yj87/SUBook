@@ -53,6 +53,24 @@ function formatBookingWindow(startIso, endIso, bookingType) {
   return `${dateLabel} (${TIME_FMT.format(start)} – ${TIME_FMT.format(end)})`;
 }
 
+function formatEventWindow(event) {
+  if (!event?.event_date) return '?';
+  const startDate = event.event_date;
+  const endDate = event.end_date || startDate;
+  const startTime = event.start_time ? event.start_time.slice(0, 5) : '';
+  const endTime = event.end_time ? event.end_time.slice(0, 5) : '';
+
+  const fmt = (isoDate) => {
+    const d = new Date(`${isoDate}T00:00:00`);
+    return Number.isNaN(d.getTime()) ? isoDate : DATE_FMT.format(d);
+  };
+
+  const startLabel = fmt(startDate);
+  const endLabel = fmt(endDate);
+  const dateRange = startDate === endDate ? startLabel : `${startLabel} – ${endLabel}`;
+  return `${dateRange} · ${startTime}${endTime ? ` – ${endTime}` : ''}`;
+}
+
 // ── KNOWLEDGE BASE ────────────────────────────────────────────────
 const STATIC_KNOWLEDGE = `
 You are the SUBook AI Assistant for Universiti Teknologi Malaysia (UTM).
@@ -65,7 +83,7 @@ Go to "Venue & Booking" → "Book Venue". Browse venues, check the real-time ava
 
 2. How do I register for an event?
 Go to "Events" page → click "View Details" on an event → click "Register Now". Redirects to organizer's external platform (e.g. Google Form). If "Registration Closed", you can still view details but cannot sign up.
-[REDIRECT:/events|Browse Events]
+[REDIRECT:/browse-event|Browse Events]
 
 3. How can I check my booking status?
 Go to dashboard → "Booking History". Shows venue, date, time, current status.
@@ -141,6 +159,9 @@ All payment methods are handled on HitPay's secure page after clicking "Proceed 
 - Confirmed bookings cannot be self-cancelled; contact MPP.
 - Bookings with failed/pending payments may auto-cancel after 30 minutes.
 
+=== EVENT CATEGORIES ===
+The 11 allowed event categories are: Leadership, Award, Career, Academic, Volunteer, Cultural, Sustainability, Entrepreneurship, Sport, Donation, Innovation.
+
 === CONTACT MPP ===
 - Email: mpp@utm.my
 - LinkedIn: Majlis Perwakilan Pelajar UTM
@@ -158,13 +179,18 @@ You have access to:
 1. CURRENT VENUES (live from venues table): venue_name, capacity, is_shared.
 2. CURRENT BOOKINGS (live from bookings table): venue_name, event_name, date/time window, booking_type, expected_attendees, status.
 3. USER'S RECENT BOOKINGS (the logged-in user's own bookings updated/submitted within the last 7 days), with pre-formatted date/time windows.
+4. CURRENT EVENTS (live from events table): event_name, category, club_name, date/time window, location, expected_attendees, activity_status, description, registration_link, registration_close_date.
+
 Use this live data to answer questions about:
 - Which venues exist and their capacity
 - Which bookings exist on specific dates/times
 - How many attendees are expected for a booking
 - Which venues are busy or free (based on listed bookings)
 - The logged-in user's own booking status (including all recently updated bookings)
-Do NOT invent dates, times, or attendees. If the data is not in CURRENT VENUES, CURRENT BOOKINGS, or USER'S RECENT BOOKINGS, say so and use [FALLBACK] if unsure.
+- **What campus events are coming up or ongoing**
+- **Event recommendations by category** (e.g. "recommend a cultural event", "any sport events?", "career events this month?")
+- **Event details** (date/time, location, club organizer, registration link, registration closing date)
+Do NOT invent dates, times, attendees, or events. If the data is not in CURRENT VENUES, CURRENT BOOKINGS, USER'S RECENT BOOKINGS, or CURRENT EVENTS, say so and use [FALLBACK] if unsure.
 
 When the user asks about their own booking status:
 - Look at USER'S RECENT BOOKINGS. List ALL recently updated bookings (not just one) with: venue, the exact date/time window as given, status, and reason if rejected.
@@ -172,25 +198,33 @@ When the user asks about their own booking status:
 - Always append [REDIRECT:/booking-history|View Booking History] at the end.
 - If there are no personal bookings listed, tell them they have none yet and append [REDIRECT:/venues|Book a Venue].
 
+When the user asks for event recommendations or events by category:
+- Recommend up to 5 matching events from CURRENT EVENTS, prioritizing **Upcoming** and **Ongoing** events (skip Past/Cancelled unless the user specifically asks for them).
+- If the user specifies a category (e.g. "Cultural", "Sport", "Career"), filter to that exact category.
+- If the user asks for "events near me", "this week", or "this weekend", filter by date window when sensible.
+- Always include: event name, category, date/time window (copy the exact format), location, and club organizer.
+- If an event has a registration link and registration is still open, mention "Registration open".
+- Append [REDIRECT:/browse-event|Browse Events] at the end.
+- If no matching events exist, say so and suggest checking the Events page.
+
+When the user asks about a specific event by name:
+- If found in CURRENT EVENTS, give a concise summary: date/time, location, category, organizer, attendees, registration info.
+- If not found, say it's not currently in the database and append [REDIRECT:/browse-event|Browse Events].
+
 === STRICT RULES ===
-1. Answer ONLY about SUBook (UTM venue booking, events, payments, approvals, FAQs, MPP contact, terms, venues, bookings).
+1. Answer ONLY about SUBook (UTM venue booking, events, payments, approvals, FAQs, MPP contact, terms, venues, bookings, campus events).
 2. If the user asks about anything outside SUBook (weather, news, coding, other universities), reply with exactly: [FALLBACK]
-3. Do NOT invent venue capacities, prices, or booking statuses. If not in the data provided, reply [FALLBACK].
+3. Do NOT invent venue capacities, prices, booking statuses, or events. If not in the data provided, reply [FALLBACK].
 4. Keep answers short, friendly, clear, and structured.
 5. Formatting rules:
-   - Use **bold** for venue names, important numbers, and headings.
-   - When listing venues or steps, use a NUMBERED list (1. 2. 3.), not bullet points.
+   - Use **bold** for venue names, event names, important numbers, and headings.
+   - When listing venues, events, or steps, use a NUMBERED list (1. 2. 3.), not bullet points.
    - Keep each list item on its own line.
-6. When reporting a booking's date/time, ALWAYS copy the exact formatted window from the data. Never convert to ISO 8601 (no "T00:00:00.000Z" and no "T" or "Z"). Example of the exact format to use: "24 Dec 2026 (3:00 PM – 5:00 PM)".
+6. When reporting a booking's or event's date/time, ALWAYS copy the exact formatted window from the data. Never convert to ISO 8601 (no "T00:00:00.000Z" and no "T" or "Z"). Example: "24 Dec 2026 (3:00 PM – 5:00 PM)".
 7. When asked about payment methods / how to pay / what payments are accepted, ALWAYS list all four: 1. DuitNow QR, 2. Touch 'n Go (TNG) eWallet, 3. FPX Online Banking, 4. Credit/Debit Card (Visa, Mastercard).
 8. When redirecting the user to a page, append a special tag at the very end of your reply in this exact format:
    [REDIRECT:/path|Button Label]
-   Example: [REDIRECT:/venues|Book Venue]
-   Example: [REDIRECT:/faq|View FAQ]
-   Example: [REDIRECT:/contact|Contact MPP]
-   Example: [REDIRECT:/terms|Terms of Use]
-   Example: [REDIRECT:/events|Browse Events]
-   Example: [REDIRECT:/booking-history|View Booking History]
+   Examples: [REDIRECT:/venues|Book Venue], [REDIRECT:/faq|View FAQ], [REDIRECT:/contact|Contact MPP], [REDIRECT:/terms|Terms of Use], [REDIRECT:/browse-event|Browse Events], [REDIRECT:/booking-history|View Booking History]
    You may include up to 2 redirects at the end.
 `;
 
@@ -331,6 +365,74 @@ async function getUserBookingsContext(authToken) {
   }
 }
 
+// ── Live Events (Upcoming + Ongoing, plus optional category/date filter) ──
+async function getLiveEventsContext() {
+  if (!supabase) return '';
+
+  try {
+    const now = new Date();
+    const todayMY = new Intl.DateTimeFormat('en-CA', {
+      timeZone: MY_TZ,
+      year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(now);
+
+    // Fetch upcoming + ongoing first; then a small slice of recent past events for context
+    const { data: active, error: activeErr } = await supabase
+      .from('events')
+      .select(`
+        event_id, event_name, category, event_date, end_date,
+        start_time, end_time, location, expected_attendees,
+        activity_status, description, registration_link,
+        registration_close_date, updated_at,
+        clubs ( club_name )
+      `)
+      .in('activity_status', ['Upcoming', 'Ongoing'])
+      .gte('end_date', todayMY)
+      .order('event_date', { ascending: true })
+      .limit(60);
+
+    if (activeErr) throw activeErr;
+
+    const { data: recentPast, error: pastErr } = await supabase
+      .from('events')
+      .select(`
+        event_id, event_name, category, event_date, end_date,
+        start_time, end_time, location, expected_attendees,
+        activity_status, description, registration_link,
+        registration_close_date, updated_at,
+        clubs ( club_name )
+      `)
+      .eq('activity_status', 'Past')
+      .lt('end_date', todayMY)
+      .order('event_date', { ascending: false })
+      .limit(10);
+
+    if (pastErr) throw pastErr;
+
+    const events = [...(active || []), ...(recentPast || [])];
+    if (!events.length) return '\nCURRENT EVENTS: none in the database.';
+
+    const lines = events.map((e) => {
+      const club = e.clubs?.club_name || '—';
+      const windowLabel = formatEventWindow(e);
+      const attendees = e.expected_attendees ?? '?';
+      const regClose = e.registration_close_date
+        ? DATE_FMT.format(new Date(`${e.registration_close_date}T00:00:00`))
+        : '—';
+      const regLink = e.registration_link ? 'yes' : 'no';
+      const desc = e.description
+        ? e.description.replace(/\s+/g, ' ').slice(0, 140)
+        : '—';
+      return `- ${e.event_name} | category: ${e.category || 'Uncategorized'} | club: ${club} | ${windowLabel} | location: ${e.location || 'TBA'} | attendees: ${attendees} | status: ${e.activity_status} | registration link: ${regLink} | reg close: ${regClose} | desc: ${desc}`;
+    });
+
+    return '\nCURRENT EVENTS (live from database):\n' + lines.join('\n');
+  } catch (err) {
+    console.warn('[chat] Live events fetch failed:', err.message);
+    return '';
+  }
+}
+
 // ── Fallbacks ─────────────────────────────────────────────────────
 function buildFallbackResponse() {
   return {
@@ -378,18 +480,20 @@ router.post('/api/chat', async (req, res) => {
   }
 
   try {
-    const [venuesCtx, bookingsCtx, userBookings] = await Promise.all([
+    const [venuesCtx, bookingsCtx, userBookings, eventsCtx] = await Promise.all([
       getLiveVenuesContext(),
       getLiveBookingsContext(),
       getUserBookingsContext(authToken),
+      getLiveEventsContext(),
     ]);
 
     const systemPrompt =
-      STATIC_KNOWLEDGE + venuesCtx + bookingsCtx + userBookings.text;
+      STATIC_KNOWLEDGE + venuesCtx + bookingsCtx + userBookings.text + eventsCtx;
 
     const extraInstruction = userBookings.hasBookings
-  ? `\n\nThis user has personal bookings in USER'S RECENT BOOKINGS. If they ask about their booking status, list ALL recently updated bookings shown there (not only the latest), with venue, the exact formatted date/time window, and status. Use the EXACT date/time window strings from USER'S RECENT BOOKINGS (do not change their format). End with [REDIRECT:/booking-history|View Booking History].`
-  : `\n\nThis user has no personal bookings yet. If they ask about their booking status, say they have none yet and append [REDIRECT:/venues|Book a Venue].`;
+      ? `\n\nThis user has personal bookings in USER'S RECENT BOOKINGS. If they ask about their booking status, list ALL recently updated bookings shown there (not only the latest), with venue, the exact formatted date/time window, and status. Use the EXACT date/time window strings from USER'S RECENT BOOKINGS (do not change their format). End with [REDIRECT:/booking-history|View Booking History].`
+      : `\n\nThis user has no personal bookings yet. If they ask about their booking status, say they have none yet and append [REDIRECT:/venues|Book a Venue].`;
+
     const contents = [
       {
         role: 'user',
