@@ -13,7 +13,6 @@ const STATUS_STYLES = {
 
 const FILTERS = ['All Events', 'Upcoming', 'Ongoing', 'Past', 'Cancelled'];
 
-// Priority for sorting: active first, past/cancelled at the back
 const STATUS_PRIORITY = {
   Ongoing: 0,
   Upcoming: 1,
@@ -33,7 +32,7 @@ function formatDate(d) {
 
 function formatTime(t) {
   if (!t) return '—';
-  return String(t).slice(0, 5); // HH:MM
+  return String(t).slice(0, 5);
 }
 
 export default function PublishedEventsListPage() {
@@ -69,49 +68,28 @@ export default function PublishedEventsListPage() {
     }
   };
 
-  // Initial load
   useEffect(() => {
     fetchEvents();
   }, []);
 
-  // Realtime subscription for UPDATE/INSERT/DELETE on events
   useEffect(() => {
     const channel = supabase
       .channel('events-live-status')
-      .on(
-        'postgres_changes',
-        { event: 'UPDATE', schema: 'public', table: 'events' },
-        (payload) => {
-          const updated = payload.new;
-          setEvents(prev =>
-            prev.map(ev =>
-              ev.event_id === updated.event_id
-                ? { ...ev, ...updated }
-                : ev
-            )
-          );
-        }
-      )
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'events' },
-        () => fetchEvents(true)
-      )
-      .on(
-        'postgres_changes',
-        { event: 'DELETE', schema: 'public', table: 'events' },
-        (payload) => {
-          setEvents(prev => prev.filter(ev => ev.event_id !== payload.old.event_id));
-        }
-      )
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'events' }, (payload) => {
+        const updated = payload.new;
+        setEvents(prev =>
+          prev.map(ev => ev.event_id === updated.event_id ? { ...ev, ...updated } : ev)
+        );
+      })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'events' }, () => fetchEvents(true))
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'events' }, (payload) => {
+        setEvents(prev => prev.filter(ev => ev.event_id !== payload.old.event_id));
+      })
       .subscribe();
 
-    return () => {
-      supabase.removeChannel(channel);
-    };
+    return () => { supabase.removeChannel(channel); };
   }, []);
 
-  // Fallback polling every 15s in case cron/Realtime lags
   useEffect(() => {
     const id = setInterval(() => fetchEvents(true), 15_000);
     return () => clearInterval(id);
@@ -127,7 +105,6 @@ export default function PublishedEventsListPage() {
       const pa = STATUS_PRIORITY[a.activity_status] ?? 99;
       const pb = STATUS_PRIORITY[b.activity_status] ?? 99;
       if (pa !== pb) return pa - pb;
-      // Within same status: newest event_date first
       return new Date(b.event_date) - new Date(a.event_date);
     });
   }, [events, filter]);
@@ -224,7 +201,6 @@ export default function PublishedEventsListPage() {
                   const endLabel = `${formatDate(ev.end_date || ev.event_date)} · ${formatTime(ev.end_time)}`;
 
                   const isCancelled = status === 'Cancelled';
-                  const isPast = status === 'Past';
                   const canEdit = status === 'Upcoming' || status === 'Ongoing';
                   const canCancel = status === 'Upcoming';
 
@@ -264,7 +240,6 @@ export default function PublishedEventsListPage() {
                             </span>
                           </div>
 
-                          {/* Start & End Date/Time */}
                           <div className="mt-2 text-xs text-[#6B6468] space-y-0.5">
                             <p className="truncate"><span className="font-semibold text-[#1F1A1C]">Start:</span> {startLabel}</p>
                             <p className="truncate"><span className="font-semibold text-[#1F1A1C]">End:</span> {endLabel}</p>
@@ -282,16 +257,14 @@ export default function PublishedEventsListPage() {
                               {canEdit && (
                                 <button
                                   onClick={() => navigate(`/club/events/${ev.event_id}/edit`)}
-                                  className="flex-1 rounded-lg bg-[#7A1F3D] px-3 py-2 text-xs font-semibold text-white hover:bg-[#651830] cursor-pointer"
+                                  className="px-4 py-2 rounded-lg bg-[#7A1F3D] text-white text-sm font-semibold hover:bg-[#651830]"
                                 >
                                   Edit
                                 </button>
                               )}
                               <button
-                                onClick={() => navigate(`/events/${ev.event_id}`)}
-                                className={`${
-                                  isPast ? 'w-full' : 'flex-1'
-                                } rounded-lg bg-[#B8B2B5] px-3 py-2 text-xs font-semibold text-black hover:bg-[#a39d9f] cursor-pointer`}
+                                onClick={() => navigate(`/club/events/${ev.event_id}`)}
+                                className="px-4 py-2 rounded-lg border border-[#E3DEE0] bg-white text-[#1F1A1C] text-sm font-semibold hover:bg-[#F6F4F5]"
                               >
                                 View
                               </button>
@@ -317,7 +290,6 @@ export default function PublishedEventsListPage() {
         </div>
       </main>
 
-      {/* Cancel Confirmation Modal */}
       {confirmCancelEvent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <div className="w-full max-w-sm rounded-xl bg-white p-6 shadow-xl">
