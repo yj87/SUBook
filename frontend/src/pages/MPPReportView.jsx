@@ -94,9 +94,92 @@ const TABS = [
 
 const REVENUE_BOOKING_STATUSES = ['confirmed', 'refunded'];
 
+function addHeaderToCanvas(sourceCanvas, title, subtitle) {
+  const scale = 2;
+  const marginX = 24 * scale;
+  const paddingX = 16 * scale;
+  const paddingTop = 48 * scale;
+  const paddingBottom = 14 * scale;
+  const titleFontSize = 18 * scale;
+  const subtitleFontSize = 12 * scale;
+  const titleLineHeight = 24 * scale;
+  const subtitleLineHeight = 16 * scale;
+  const borderGap = 8 * scale;
+  const borderThickness = 1 * scale;
+
+  const headerHeight =
+    paddingTop + titleLineHeight + subtitleLineHeight + paddingBottom + borderGap;
+
+  const out = document.createElement('canvas');
+  out.width = sourceCanvas.width + marginX * 2;
+  out.height = sourceCanvas.height + headerHeight + marginX;
+
+  const ctx = out.getContext('2d');
+  if (!ctx) return sourceCanvas;
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, out.width, out.height);
+
+  ctx.textBaseline = 'top';
+  ctx.fillStyle = '#1F1A1C';
+  ctx.font = `700 ${titleFontSize}px system-ui, -apple-system, sans-serif`;
+  ctx.fillText(title, marginX + paddingX, paddingTop);
+
+  ctx.fillStyle = '#6B6468';
+  ctx.font = `400 ${subtitleFontSize}px system-ui, -apple-system, sans-serif`;
+  ctx.fillText(subtitle, marginX + paddingX, paddingTop + titleLineHeight);
+
+  ctx.strokeStyle = '#E3DEE0';
+  ctx.lineWidth = borderThickness;
+  ctx.beginPath();
+  ctx.moveTo(marginX + paddingX, headerHeight - borderGap);
+  ctx.lineTo(out.width - marginX - paddingX, headerHeight - borderGap);
+  ctx.stroke();
+
+  ctx.drawImage(sourceCanvas, marginX, headerHeight);
+
+  return out;
+}
+
+function sliceCanvasToA4Pages(canvas, pageWmm = 210, pageHmm = 297, maxWidthPx = 1200) {
+  const ratio = pageWmm / pageHmm;
+  const pageHeightPx = Math.round(canvas.width / ratio);
+  const pages = [];
+  const scaleDown = Math.min(1, maxWidthPx / canvas.width);
+  const outW = Math.round(canvas.width * scaleDown);
+  const outH = Math.round(pageHeightPx * scaleDown);
+
+  let y = 0;
+  while (y < canvas.height) {
+    const sliceH = Math.min(pageHeightPx, canvas.height - y);
+    const pageCanvas = document.createElement('canvas');
+    pageCanvas.width = outW;
+    pageCanvas.height = outH;
+    const ctx = pageCanvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, outW, outH);
+    ctx.drawImage(
+      canvas,
+      0,
+      y,
+      canvas.width,
+      sliceH,
+      0,
+      0,
+      outW,
+      Math.round(sliceH * scaleDown)
+    );
+    pages.push(pageCanvas);
+    y += sliceH;
+  }
+  return pages;
+}
+
 export default function MPPReportView() {
   const navigate = useNavigate();
   const reportRef = useRef(null);
+  const previewStageRef = useRef(null);
+  const previewRafRef = useRef(null);
 
   const [bookings, setBookings] = useState([]);
   const [payments, setPayments] = useState([]);
@@ -106,9 +189,11 @@ export default function MPPReportView() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   const [previewPages, setPreviewPages] = useState([]);
+  const [pageLabels, setPageLabels] = useState([]);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewIndex, setPreviewIndex] = useState(0);
-  const [selectedPages, setSelectedPages] = useState([0, 1, 2]);
+  const [selectedPages, setSelectedPages] = useState([]);
+  const [previewZoom, setPreviewZoom] = useState(1);
 
   const [activeTab, setActiveTab] = useState('status');
   const [selectedMonth, setSelectedMonth] = useState('all');
@@ -140,6 +225,29 @@ export default function MPPReportView() {
     })();
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    if (previewPages.length === 0) setPreviewZoom(1);
+  }, [previewPages.length]);
+
+  useEffect(() => {
+    const el = previewStageRef.current;
+    if (!el) return undefined;
+
+    const onWheel = (e) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.1 : -0.1;
+      if (previewRafRef.current) return;
+      previewRafRef.current = requestAnimationFrame(() => {
+        previewRafRef.current = null;
+        setPreviewZoom((z) => Math.min(4, Math.max(0.5, +(z + delta).toFixed(2))));
+      });
+    };
+
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [previewPages.length]);
 
   const yearOptions = useMemo(() => {
     const set = new Set();
@@ -233,6 +341,16 @@ export default function MPPReportView() {
     [selectedPages, previewPages]
   );
 
+  const safePreviewIndex = Math.min(previewIndex, Math.max(0, visiblePages.length - 1));
+
+  const currentPreviewSrc = useMemo(
+    () =>
+      visiblePages[safePreviewIndex]
+        ? visiblePages[safePreviewIndex].toDataURL('image/jpeg', 0.95)
+        : '',
+    [visiblePages, safePreviewIndex]
+  );
+
   const captureAllPages = async () => {
     const el = reportRef.current;
     if (!el) return;
@@ -241,20 +359,18 @@ export default function MPPReportView() {
     ChartJS.defaults.animation = false;
 
     setPreviewLoading(true);
+    const originalTab = activeTab;
 
     try {
-      el.classList.add('exporting');
-      await new Promise((r) => setTimeout(r, 300));
-
       const canvases = [];
+      const labels = [];
 
       for (const tab of TABS) {
         setActiveTab(tab.key);
-        await new Promise((r) => setTimeout(r, 350));
+        await new Promise((r) => setTimeout(r, 400));
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 
-        const rect = el.getBoundingClientRect();
-
-        const canvas = await html2canvas(el, {
+        const raw = await html2canvas(el, {
           scale: 2,
           useCORS: true,
           backgroundColor: '#ffffff',
@@ -262,21 +378,30 @@ export default function MPPReportView() {
           scrollX: 0,
           width: el.scrollWidth,
           height: el.scrollHeight,
-          windowWidth: Math.max(1024, el.scrollWidth),
-          windowHeight: Math.max(rect.height, el.scrollHeight),
         });
-        canvases.push(canvas);
+
+        const headerTitle = 'Detailed Reports';
+        const headerSubtitle =
+          `Period: ${filterLabel} · Exported: ${new Date().toLocaleDateString('en-MY')}`;
+
+        const withHeader = addHeaderToCanvas(raw, headerTitle, headerSubtitle);
+        const pages = sliceCanvasToA4Pages(withHeader, 210, 297);
+        pages.forEach((p) => {
+          canvases.push(p);
+          labels.push(tab.label);
+        });
       }
 
       setPreviewPages(canvases);
+      setPageLabels(labels);
       setSelectedPages(canvases.map((_, i) => i));
       setPreviewIndex(0);
     } catch (err) {
       console.error('PDF export failed:', err);
       alert('Failed to export PDF: ' + (err?.message || err));
     } finally {
-      el.classList.remove('exporting');
       ChartJS.defaults.animation = prevAnim;
+      setActiveTab(originalTab);
       setPreviewLoading(false);
     }
   };
@@ -314,21 +439,11 @@ export default function MPPReportView() {
     const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
     const pageW = pdf.internal.pageSize.getWidth();
     const pageH = pdf.internal.pageSize.getHeight();
-    const margin = 8;
-    const availW = pageW - margin * 2;
-    const availH = pageH - margin * 2;
 
     visiblePages.forEach((canvas, i) => {
       if (i > 0) pdf.addPage();
-
       const imgData = canvas.toDataURL('image/jpeg', 0.95);
-      const scale = Math.min(availW / canvas.width, availH / canvas.height);
-      const imgW = canvas.width * scale;
-      const imgH = canvas.height * scale;
-      const x = (pageW - imgW) / 2;
-      const y = (pageH - imgH) / 2;
-
-      pdf.addImage(imgData, 'JPEG', x, y, imgW, imgH);
+      pdf.addImage(imgData, 'JPEG', 0, 0, pageW, pageH);
     });
 
     pdf.save(`detailed-report-${filterLabel.replace(/\s+/g, '-')}.pdf`);
@@ -377,7 +492,7 @@ export default function MPPReportView() {
     };
   }, [statusBreakdown]);
 
-  const monthlyTrend = useMemo(() => {
+    const monthlyTrend = useMemo(() => {
     const counts = Array(12).fill(0);
     trendBookings.forEach((b) => {
       const d = new Date(b.submitted_at);
@@ -385,12 +500,17 @@ export default function MPPReportView() {
         counts[d.getMonth()] += 1;
       }
     });
+
+    const upto = selectedMonth === 'all' ? 11 : Number(selectedMonth) - 1;
+    const labels = MONTH_NAMES.slice(0, upto + 1);
+    const data = counts.slice(0, upto + 1);
+
     return {
-      labels: MONTH_NAMES,
+      labels,
       datasets: [
         {
           label: `Bookings (${trendYear})`,
-          data: counts,
+          data,
           backgroundColor: 'rgba(122, 31, 61, 0.75)',
           borderColor: '#7A1F3D',
           borderWidth: 1,
@@ -398,7 +518,7 @@ export default function MPPReportView() {
         },
       ],
     };
-  }, [trendBookings, trendYear]);
+  }, [trendBookings, trendYear, selectedMonth]);
 
   const venueBreakdown = useMemo(() => {
     const map = new Map();
@@ -467,6 +587,7 @@ export default function MPPReportView() {
       indexAxis: 'y',
       responsive: true,
       maintainAspectRatio: false,
+      animation: false,
       plugins: {
         legend: { display: false },
         barDataLabels: { display: true, color: '#7A1F3D' },
@@ -565,6 +686,7 @@ export default function MPPReportView() {
     () => ({
       responsive: true,
       maintainAspectRatio: false,
+      animation: false,
       plugins: { legend: { position: 'bottom' } },
       scales: {
         y: {
@@ -580,6 +702,7 @@ export default function MPPReportView() {
     () => ({
       responsive: true,
       maintainAspectRatio: false,
+      animation: false,
       plugins: {
         legend: { position: 'bottom', labels: { boxWidth: 12, padding: 12 } },
       },
@@ -592,6 +715,7 @@ export default function MPPReportView() {
     () => ({
       responsive: true,
       maintainAspectRatio: false,
+      animation: false,
       plugins: {
         legend: { display: false },
         barDataLabels: { display: true, color: '#7A1F3D' },
@@ -611,16 +735,6 @@ export default function MPPReportView() {
 
       <main className="flex-1 min-w-0 overflow-y-auto">
         <div className="p-4 md:p-10">
-          <button
-            type="button"
-            onClick={() => navigate('/mpp-dashboard/reports')}
-            className="mb-5 inline-flex cursor-pointer items-center gap-1 text-sm font-medium text-[#6B6468] hover:text-[#7A1F3D]"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M19 12H5M12 19l-7-7 7-7" />
-            </svg>
-            Back to Reports &amp; Analytics
-          </button>
 
           <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-6">
             <div>
@@ -649,13 +763,6 @@ export default function MPPReportView() {
           </div>
 
           <div ref={reportRef} className="report-export-root">
-            <div className="pdf-only mb-4 border-b border-[#E3DEE0] pb-3">
-              <h2 className="text-lg font-bold text-[#1F1A1C]">Detailed Reports</h2>
-              <p className="text-xs text-[#6B6468]">
-                Period: {filterLabel} · Exported: {new Date().toLocaleDateString('en-MY')}
-              </p>
-            </div>
-
             <div className="rounded-xl border border-[#E3DEE0] bg-white p-4 mb-6">
               <div className="flex flex-wrap items-end gap-4">
                 <div className="min-w-[160px]">
@@ -764,7 +871,11 @@ export default function MPPReportView() {
                       <section className="rounded-xl border border-[#E3DEE0] bg-white overflow-hidden">
                         <header className="border-b border-[#E3DEE0] bg-[rgba(122,31,61,0.06)] px-5 py-3">
                           <h2 className="text-sm font-bold text-[#1F1A1C]">Bookings per month</h2>
-                          <p className="text-xs text-[#6B6468] mt-0.5">{trendYear} — full year trend</p>
+                          <p className="text-xs text-[#6B6468] mt-0.5">
+                            {selectedMonth === 'all'
+                              ? `${trendYear} — full year trend`
+                              : `${trendYear} — Jan to ${MONTH_NAMES[Number(selectedMonth) - 1]}`}
+                          </p>
                         </header>
                         <div className="p-5" style={{ height: 340 }}>
                           <Bar data={monthlyTrend} options={barOptions} />
@@ -992,7 +1103,7 @@ export default function MPPReportView() {
               <div>
                 <h2 className="text-base font-bold text-[#1F1A1C]">Print Preview</h2>
                 <p className="text-xs text-[#6B6468]">
-                  A4 Portrait · {visiblePages.length} {visiblePages.length === 1 ? 'page' : 'pages'}
+                  A4 Portrait · {visiblePages.length} {visiblePages.length === 1 ? 'page' : 'pages'} · {Math.round(previewZoom * 100)}%
                 </p>
               </div>
               <button
@@ -1007,12 +1118,15 @@ export default function MPPReportView() {
             </div>
 
             <div className="flex-1 min-h-0 flex overflow-hidden">
-              <div className="pdf-preview-stage">
+              <div ref={previewStageRef} className="pdf-preview-stage">
                 {visiblePages.length > 0 ? (
-                  <div className="pdf-preview-sheet">
+                  <div
+                    className="pdf-preview-sheet"
+                    style={{ height: `${previewZoom * 100}%`, width: 'auto' }}
+                  >
                     <img
-                      src={visiblePages[previewIndex].toDataURL('image/jpeg', 0.95)}
-                      alt={`PDF preview page ${previewIndex + 1}`}
+                      src={currentPreviewSrc}
+                      alt={`PDF preview page ${safePreviewIndex + 1}`}
                     />
                   </div>
                 ) : (
@@ -1030,21 +1144,21 @@ export default function MPPReportView() {
                   <div className="mt-2 flex items-center justify-between gap-2">
                     <button
                       type="button"
-                      onClick={() => setPreviewIndex((i) => Math.max(0, i - 1))}
-                      disabled={previewIndex === 0 || visiblePages.length === 0}
+                      onClick={() => setPreviewIndex(Math.max(0, safePreviewIndex - 1))}
+                      disabled={safePreviewIndex === 0 || visiblePages.length === 0}
                       className="h-8 w-8 rounded-md border border-[#E3DEE0] bg-white text-sm font-semibold text-[#1F1A1C] hover:bg-[#FAF3F6] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center"
                     >
                       ‹
                     </button>
                     <span className="text-sm font-semibold text-[#1F1A1C]">
-                      {visiblePages.length === 0 ? '0 / 0' : `${previewIndex + 1} / ${visiblePages.length}`}
+                      {visiblePages.length === 0 ? '0 / 0' : `${safePreviewIndex + 1} / ${visiblePages.length}`}
                     </span>
                     <button
                       type="button"
                       onClick={() =>
-                        setPreviewIndex((i) => Math.min(visiblePages.length - 1, i + 1))
+                        setPreviewIndex(Math.min(visiblePages.length - 1, safePreviewIndex + 1))
                       }
-                      disabled={previewIndex >= visiblePages.length - 1}
+                      disabled={safePreviewIndex >= visiblePages.length - 1}
                       className="h-8 w-8 rounded-md border border-[#E3DEE0] bg-white text-sm font-semibold text-[#1F1A1C] hover:bg-[#FAF3F6] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer flex items-center justify-center"
                     >
                       ›
@@ -1085,7 +1199,7 @@ export default function MPPReportView() {
                               Page {idx + 1}
                             </p>
                             <p className="text-[11px] text-[#6B6468] truncate">
-                              {TABS[idx]?.label}
+                              {pageLabels[idx] || ''}
                             </p>
                           </div>
                         </label>
