@@ -42,7 +42,7 @@ export default function ProtectedRoute({ allowedRoles }) {
     return (
       <AccessDenied
         role={role}
-        onGoBack={() => window.history.length > 1 ? window.history.back() : window.location.replace(
+        onRedirect={() => window.location.replace(
           role === 'mpp_admin' ? '/mpp-dashboard'
           : role === 'club_representative' ? '/club-dashboard'
           : '/student-dashboard'
@@ -55,12 +55,13 @@ export default function ProtectedRoute({ allowedRoles }) {
   return <Outlet />;
 }
 
-function AccessDenied({ onGoBack }) {
+function AccessDenied({ onRedirect }) {
   useEffect(() => {
-    // Show the warning for 1.5s, then go back
-    const timer = setTimeout(onGoBack, 1500);
+    // Show the warning for 1.5s, then go to the user's own dashboard.
+    // Don't use history.back(): the previous page may also be blocked.
+    const timer = setTimeout(onRedirect, 1500);
     return () => clearTimeout(timer);
-  }, [onGoBack]);
+  }, [onRedirect]);
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#F6F4F5] px-4">
