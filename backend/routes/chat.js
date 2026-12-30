@@ -524,14 +524,19 @@ async function buildEventListReply(lastMsg) {
     return `**${title} (${list.length})**\n\n${items.join('\n\n')}`;
   };
 
-  return {
-    reply: [
-      section('Ongoing events', active.filter((e) => startOf(e) <= now)),
-      section('Upcoming events', active.filter((e) => startOf(e) > now)),
-    ].join('\n\n'),
-    fallback: false,
-    redirects,
-  };
+  const wantsOngoing = /\bon[\s-]?going\b/.test(lastMsg);
+  const wantsUpcoming = /\bup[\s-]?coming\b/.test(lastMsg);
+  const showBoth = wantsOngoing === wantsUpcoming; // asked for both, or neither
+
+  const sections = [];
+  if (showBoth || wantsOngoing) {
+    sections.push(section('Ongoing events', active.filter((e) => startOf(e) <= now)));
+  }
+  if (showBoth || wantsUpcoming) {
+    sections.push(section('Upcoming events', active.filter((e) => startOf(e) > now)));
+  }
+
+  return { reply: sections.join('\n\n'), fallback: false, redirects };
 }
 
 // ── Fallbacks ─────────────────────────────────────────────────────
@@ -574,7 +579,7 @@ router.post('/api/chat', async (req, res) => {
   const isPersonalQuery = /booking status|my booking|check booking|recent booking|my recent|status of my/.test(lastMsg);
 
   const isEventQuery =
-    /\b(events?|upcoming|recommend(?:ation)?s?|activities)\b/.test(lastMsg) ||
+        /\b(events?|upcoming|ongoing|recommend(?:ation)?s?|activities)\b/.test(lastMsg) ||
     /\b(cultural|sport|academic|career|leadership|volunteer|sustainability|entrepreneurship|innovation|donation|award)\b/.test(lastMsg);
 
   const isVenueQuery = /\b(venues?|halls?|rooms?|studio)\b/.test(lastMsg);
