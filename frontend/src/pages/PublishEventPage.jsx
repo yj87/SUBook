@@ -110,7 +110,7 @@ export default function PublishEventPage() {
           setEventStatus(status);
 
           if (status === 'Past' || status === 'Cancelled') {
-            navigate(`/events/${eventId}`, { replace: true });
+            navigate(`/club/events/${eventId}`, { replace: true });
             return;
           }
 
