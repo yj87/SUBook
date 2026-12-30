@@ -18,13 +18,26 @@ const MODEL_CANDIDATES = [
 ];
 const MODEL_TIMEOUT_MS = 8000;
 
-const rawSupabaseUrl = process.env.SUPABASE_URL || '';
+const rawSupabaseUrl =
+  process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '';
 const cleanSupabaseUrl = rawSupabaseUrl.replace(/\/rest\/v1\/?$/, '');
 
+const serviceKey =
+  process.env.SUPABASE_SERVICE_ROLE_KEY ||
+  process.env.SUPABASE_SERVICE_KEY ||
+  '';
+
 const supabase =
-  cleanSupabaseUrl && process.env.SUPABASE_SERVICE_ROLE_KEY
-    ? createClient(cleanSupabaseUrl, process.env.SUPABASE_SERVICE_ROLE_KEY)
+  cleanSupabaseUrl && serviceKey
+    ? createClient(cleanSupabaseUrl, serviceKey)
     : null;
+
+console.log(
+  '[chat] supabase client:',
+  supabase ? `connected (${cleanSupabaseUrl})` : 'NOT configured',
+  '| url set:', !!cleanSupabaseUrl,
+  '| key set:', !!serviceKey
+);
 
 const CACHE = new Map();
 const CACHE_TTL = 60 * 60 * 1000;
@@ -37,6 +50,18 @@ const DATE_FMT = new Intl.DateTimeFormat('en-MY', {
 const TIME_FMT = new Intl.DateTimeFormat('en-MY', {
   hour: 'numeric', minute: '2-digit', hour12: true, timeZone: MY_TZ,
 });
+
+function todayMY() {
+  // Robust YYYY-MM-DD in Asia/Kuala_Lumpur
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: MY_TZ,
+    year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date());
+  const v = Object.fromEntries(
+    parts.filter((p) => p.type !== 'literal').map((p) => [p.type, p.value])
+  );
+  return `${v.year}-${v.month}-${v.day}`;
+}
 
 function formatBookingWindow(startIso, endIso, bookingType) {
   if (!startIso) return '?';
@@ -181,28 +206,10 @@ You have access to:
 3. USER'S RECENT BOOKINGS (the logged-in user's own bookings updated/submitted within the last 7 days), with pre-formatted date/time windows.
 4. CURRENT EVENTS (live from events table): event_name, category, club_name, date/time window, location, expected_attendees, activity_status, description, registration_link, registration_close_date.
 
-Use this live data to answer questions about:
-- Which venues exist and their capacity
-- Which bookings exist on specific dates/times
-- How many attendees are expected for a booking
-- Which venues are busy or free (based on listed bookings)
-- The logged-in user's own booking status (including all recently updated bookings)
-- What campus events are coming up or ongoing
-- Event recommendations by category (e.g. "recommend a cultural event", "any sport events?", "career events this month?")
-- Event details (date/time, location, club organizer, registration link, registration closing date)
-Do NOT invent dates, times, attendees, or events. If the data is not in CURRENT VENUES, CURRENT BOOKINGS, USER'S RECENT BOOKINGS, or CURRENT EVENTS, say so and use [FALLBACK] if unsure.
-
-When the user asks about their own booking status:
-- Look at USER'S RECENT BOOKINGS. List ALL recently updated bookings (not just one) with: venue, the exact date/time window as given, status, and reason if rejected.
-- Group them clearly (e.g. 1. ... 2. ... 3. ...).
-- Always append [REDIRECT:/booking-history|View Booking History] at the end.
-- If there are no personal bookings listed, tell them they have none yet and append [REDIRECT:/venues|Book a Venue].
-
 When the user asks for upcoming events, event recommendations, or events by category:
-- ALWAYS list events from CURRENT EVENTS. Never reply with a generic hint like "check the dashboard" — the user wants to see actual events right now.
+- ALWAYS list events from CURRENT EVENTS. Never reply with "check the dashboard" or "please visit the events page".
 - Prioritize Upcoming and Ongoing events. Skip Past/Cancelled unless the user explicitly asks for them.
 - If the user specifies a category (e.g. "Cultural", "Sport", "Career"), filter to that exact category.
-- If the user says "this week", "this weekend", or "today", filter by date window.
 - List up to 5 events using a NUMBERED list. For each event show:
   1. **Event Name** — Category
      Date/Time window (copy the exact format from CURRENT EVENTS)
@@ -210,11 +217,6 @@ When the user asks for upcoming events, event recommendations, or events by cate
      (If registration link exists and is still open, add: "Registration open")
 - If no matching events exist, say "No matching events found right now." and append [REDIRECT:/browse-event|Browse Events].
 - If there are events, ALWAYS append [REDIRECT:/browse-event|Browse Events] at the end.
-- Do NOT say "Check the dashboard" or "Click Events in the top navigation bar". That is wrong — the events are right here in CURRENT EVENTS.
-
-When the user asks about a specific event by name:
-- If found in CURRENT EVENTS, give a concise summary: date/time, location, category, organizer, attendees, registration info.
-- If not found, say it's not currently in the database and append [REDIRECT:/browse-event|Browse Events].
 
 === STRICT RULES ===
 1. Answer ONLY about SUBook (UTM venue booking, events, payments, approvals, FAQs, MPP contact, terms, venues, bookings, campus events).
@@ -225,11 +227,10 @@ When the user asks about a specific event by name:
    - Use **bold** for venue names, event names, important numbers, and headings.
    - When listing venues, events, or steps, use a NUMBERED list (1. 2. 3.), not bullet points.
    - Keep each list item on its own line.
-6. When reporting a booking's or event's date/time, ALWAYS copy the exact formatted window from the data. Never convert to ISO 8601 (no "T00:00:00.000Z" and no "T" or "Z"). Example: "24 Dec 2026 (3:00 PM – 5:00 PM)".
+6. When reporting a booking's or event's date/time, ALWAYS copy the exact formatted window from the data. Never convert to ISO 8601.
 7. When asked about payment methods / how to pay / what payments are accepted, ALWAYS list all four: 1. DuitNow QR, 2. Touch 'n Go (TNG) eWallet, 3. FPX Online Banking, 4. Credit/Debit Card (Visa, Mastercard).
 8. When redirecting the user to a page, append a special tag at the very end of your reply in this exact format:
    [REDIRECT:/path|Button Label]
-   Examples: [REDIRECT:/venues|Book Venue], [REDIRECT:/faq|View FAQ], [REDIRECT:/contact|Contact MPP], [REDIRECT:/terms|Terms of Use], [REDIRECT:/browse-event|Browse Events], [REDIRECT:/booking-history|View Booking History]
    You may include up to 2 redirects at the end.
 `;
 
@@ -260,7 +261,7 @@ async function getLiveVenuesContext() {
   }
 }
 
-// ── Live Bookings (all upcoming/active) ───────────────────────────
+// ── Live Bookings ─────────────────────────────────────────────────
 async function getLiveBookingsContext() {
   if (!supabase) return '';
   try {
@@ -301,7 +302,7 @@ async function getLiveBookingsContext() {
   }
 }
 
-// ── User's recently updated/submitted bookings (last 7 days) ──────
+// ── User's recently updated/submitted bookings ────────────────────
 async function getUserBookingsContext(authToken) {
   if (!supabase || !authToken) return { text: '', hasBookings: false };
 
@@ -370,50 +371,104 @@ async function getUserBookingsContext(authToken) {
   }
 }
 
-// ── Live Events (Upcoming + Ongoing, plus recent Past) ────────────
+// ── Safe events fetch (handles join failure gracefully) ───────────
+async function fetchEventRows({ today, category, limit = 5 } = {}) {
+  if (!supabase) return { data: [], error: new Error('supabase not configured') };
+
+  // Attempt 1: with clubs join
+  let query = supabase
+    .from('events')
+    .select(`
+      event_id, event_name, category, event_date, end_date,
+      start_time, end_time, location, expected_attendees,
+      activity_status, description, registration_link,
+      registration_close_date, updated_at,
+      clubs ( club_name )
+    `)
+    .in('activity_status', ['Upcoming', 'Ongoing'])
+    .order('event_date', { ascending: true })
+    .limit(limit);
+
+  if (today) query = query.gte('end_date', today);
+  if (category) query = query.eq('category', category);
+
+  const first = await query;
+
+  if (!first.error) {
+    return first;
+  }
+
+  console.warn('[chat] events query with clubs join failed:', first.error.message);
+
+  // Attempt 2: without clubs join (just events)
+  let fallbackQuery = supabase
+    .from('events')
+    .select(`
+      event_id, event_name, category, event_date, end_date,
+      start_time, end_time, location, expected_attendees,
+      activity_status, description, registration_link,
+      registration_close_date, updated_at, club_id
+    `)
+    .in('activity_status', ['Upcoming', 'Ongoing'])
+    .order('event_date', { ascending: true })
+    .limit(limit);
+
+  if (today) fallbackQuery = fallbackQuery.gte('end_date', today);
+  if (category) fallbackQuery = fallbackQuery.eq('category', category);
+
+  const second = await fallbackQuery;
+
+  if (!second.error && second.data?.length) {
+    // Enrich with club names via clubs table
+    const clubIds = [...new Set(second.data.map((e) => e.club_id).filter(Boolean))];
+    let clubMap = {};
+    if (clubIds.length) {
+      const { data: clubs } = await supabase
+        .from('clubs')
+        .select('club_id, club_name')
+        .in('club_id', clubIds);
+      if (clubs) {
+        clubMap = Object.fromEntries(clubs.map((c) => [c.club_id, c.club_name]));
+      }
+    }
+    return {
+      data: second.data.map((e) => ({ ...e, clubs: { club_name: clubMap[e.club_id] || '—' } })),
+      error: null,
+    };
+  }
+
+  return second;
+}
+
+// ── Live Events context for LLM ───────────────────────────────────
 async function getLiveEventsContext() {
   if (!supabase) return '';
 
   try {
-    const now = new Date();
-    const todayMY = new Intl.DateTimeFormat('en-CA', {
-      timeZone: MY_TZ,
-      year: 'numeric', month: '2-digit', day: '2-digit',
-    }).format(now);
+    const today = todayMY();
+    const { data: active } = await fetchEventRows({ today, limit: 60 });
 
-    const { data: active, error: activeErr } = await supabase
-      .from('events')
-      .select(`
-        event_id, event_name, category, event_date, end_date,
-        start_time, end_time, location, expected_attendees,
-        activity_status, description, registration_link,
-        registration_close_date, updated_at,
-        clubs ( club_name )
-      `)
-      .in('activity_status', ['Upcoming', 'Ongoing'])
-      .gte('end_date', todayMY)
-      .order('event_date', { ascending: true })
-      .limit(60);
+    let pastRows = [];
+    try {
+      const { data: recentPast } = await supabase
+        .from('events')
+        .select(`
+          event_id, event_name, category, event_date, end_date,
+          start_time, end_time, location, expected_attendees,
+          activity_status, description, registration_link,
+          registration_close_date, updated_at,
+          clubs ( club_name )
+        `)
+        .eq('activity_status', 'Past')
+        .lt('end_date', today)
+        .order('event_date', { ascending: false })
+        .limit(10);
+      pastRows = recentPast || [];
+    } catch (e) {
+      console.warn('[chat] recent past events fetch failed:', e.message);
+    }
 
-    if (activeErr) throw activeErr;
-
-    const { data: recentPast, error: pastErr } = await supabase
-      .from('events')
-      .select(`
-        event_id, event_name, category, event_date, end_date,
-        start_time, end_time, location, expected_attendees,
-        activity_status, description, registration_link,
-        registration_close_date, updated_at,
-        clubs ( club_name )
-      `)
-      .eq('activity_status', 'Past')
-      .lt('end_date', todayMY)
-      .order('event_date', { ascending: false })
-      .limit(10);
-
-    if (pastErr) throw pastErr;
-
-    const events = [...(active || []), ...(recentPast || [])];
+    const events = [...(active || []), ...pastRows];
     if (!events.length) return '\nCURRENT EVENTS: none in the database.';
 
     const lines = events.map((e) => {
@@ -437,41 +492,51 @@ async function getLiveEventsContext() {
   }
 }
 
-// ── Deterministic event list formatter (no LLM call) ──────────────
+// ── Deterministic event list (no LLM) ─────────────────────────────
 async function buildEventListReply(lastMsg) {
-  if (!supabase) return null;
+  if (!supabase) {
+    console.warn('[chat] buildEventListReply: supabase NOT configured');
+    return null;
+  }
 
-  const now = new Date();
-  const todayMY = new Intl.DateTimeFormat('en-CA', {
-    timeZone: MY_TZ,
-    year: 'numeric', month: '2-digit', day: '2-digit',
-  }).format(now);
+  const today = todayMY();
 
-  const categoryMatch = lastMsg.match(/\b(cultural|sport|academic|career|leadership|volunteer|sustainability|entrepreneurship|innovation|donation|award)\b/);
+  const categoryMatch = lastMsg.match(
+    /\b(cultural|sport|academic|career|leadership|volunteer|sustainability|entrepreneurship|innovation|donation|award)\b/
+  );
   const category = categoryMatch
     ? categoryMatch[1].charAt(0).toUpperCase() + categoryMatch[1].slice(1)
     : null;
 
-  let query = supabase
-    .from('events')
-    .select(`
-      event_name, category, event_date, end_date,
-      start_time, end_time, location, expected_attendees,
-      activity_status, registration_link, registration_close_date,
-      clubs ( club_name )
-    `)
-    .in('activity_status', ['Upcoming', 'Ongoing'])
-    .gte('end_date', todayMY)
-    .order('event_date', { ascending: true })
-    .limit(5);
+  console.log('[chat] buildEventListReply → today:', today, '| category:', category);
 
-  if (category) query = query.eq('category', category);
+  let { data, error } = await fetchEventRows({ today, category, limit: 5 });
 
-  const { data, error } = await query;
+  console.log('[chat] buildEventListReply primary query → rows:', data?.length || 0, '| error:', error?.message || 'none');
+
+  // Fallback: retry without date filter if 0 rows
+  if ((!data || data.length === 0) && !error) {
+    console.log('[chat] primary query returned 0, retrying without end_date filter');
+    const retry = await fetchEventRows({ today: null, category, limit: 5 });
+    data = retry.data;
+    error = retry.error;
+    console.log('[chat] retry without date filter → rows:', data?.length || 0, '| error:', error?.message || 'none');
+  }
+
+  // If still 0 and category was set, retry without category
+  if ((!data || data.length === 0) && !error && category) {
+    console.log('[chat] retry returned 0 for category, trying all categories');
+    const retry2 = await fetchEventRows({ today: null, category: null, limit: 5 });
+    data = retry2.data;
+    error = retry2.error;
+    console.log('[chat] retry all categories → rows:', data?.length || 0, '| error:', error?.message || 'none');
+  }
+
   if (error) {
-    console.warn('[chat] buildEventListReply failed:', error.message);
+    console.warn('[chat] buildEventListReply error:', error.message);
     return null;
   }
+
   if (!data?.length) {
     return {
       reply: category
@@ -482,12 +547,16 @@ async function buildEventListReply(lastMsg) {
     };
   }
 
-  const lines = data.map((e, i) => {
-    const club = e.clubs?.club_name || '—';
-    const windowLabel = formatEventWindow(e);
-    const regOpen = e.registration_link && (!e.registration_close_date || todayMY <= e.registration_close_date);
-    return `${i + 1}. **${e.event_name}** — ${e.category || 'Uncategorized'}\n   ${windowLabel}\n   ${e.location || 'TBA'} · Organized by ${club}${regOpen ? ' · Registration open' : ''}`;
-  }).join('\n\n');
+  const lines = data
+    .map((e, i) => {
+      const club = e.clubs?.club_name || '—';
+      const windowLabel = formatEventWindow(e);
+      const regOpen =
+        e.registration_link &&
+        (!e.registration_close_date || today <= e.registration_close_date);
+      return `${i + 1}. **${e.event_name}** — ${e.category || 'Uncategorized'}\n   ${windowLabel}\n   ${e.location || 'TBA'} · Organized by ${club}${regOpen ? ' · Registration open' : ''}`;
+    })
+    .join('\n\n');
 
   return {
     reply: `${category ? `Here are the upcoming ${category} events:` : 'Here are the upcoming events:'}\n\n${lines}`,
@@ -534,7 +603,25 @@ router.post('/api/chat', async (req, res) => {
 
   const lastMsg = messages[messages.length - 1].content.toLowerCase().trim();
   const isPersonalQuery = /booking status|my booking|check booking|recent booking|my recent|status of my/.test(lastMsg);
-  const isEventQuery = /upcoming event|recommend.*event|find.*event|show.*event|list.*event|events? (?:this|next|for|in)|any (?:cultural|sport|academic|career|leadership|volunteer|sustainability|entrepreneurship|innovation|donation|award)|\b(cultural|sport|academic|career|leadership|volunteer|sustainability|entrepreneurship|innovation|donation|award)\b.*event|^events?$/.test(lastMsg);
+
+  const isEventQuery = new RegExp(
+    [
+      'upcoming\\s+event',
+      'event\\s+recommend',
+      'recommend\\s+.*event',
+      'event\\s+recommendation',
+      'recommendation\\s+.*event',
+      'find\\s+.*event',
+      'show\\s+.*event',
+      'list\\s+.*event',
+      'events?\\s+(?:this|next|for|in|today|week|weekend)',
+      '\\bany\\s+(?:cultural|sport|academic|career|leadership|volunteer|sustainability|entrepreneurship|innovation|donation|award)\\b',
+      '\\b(cultural|sport|academic|career|leadership|volunteer|sustainability|entrepreneurship|innovation|donation|award)\\b.*event',
+      '^events?$',
+      '^recommendations?$',
+    ].join('|'),
+    'i'
+  ).test(lastMsg);
 
   if (isEventQuery && !isPersonalQuery) {
     const deterministic = await buildEventListReply(lastMsg);
@@ -560,7 +647,7 @@ router.post('/api/chat', async (req, res) => {
       STATIC_KNOWLEDGE + venuesCtx + bookingsCtx + userBookings.text + eventsCtx;
 
     const extraInstruction = userBookings.hasBookings
-      ? `\n\nThis user has personal bookings in USER'S RECENT BOOKINGS. If they ask about their booking status, list ALL recently updated bookings shown there (not only the latest), with venue, the exact formatted date/time window, and status. Use the EXACT date/time window strings from USER'S RECENT BOOKINGS (do not change their format). End with [REDIRECT:/booking-history|View Booking History].`
+      ? `\n\nThis user has personal bookings in USER'S RECENT BOOKINGS. If they ask about their booking status, list ALL recently updated bookings shown there (not only the latest), with venue, the exact formatted date/time window, and status. Use the EXACT date/time window strings from USER'S RECENT BOOKINGS. End with [REDIRECT:/booking-history|View Booking History].`
       : `\n\nThis user has no personal bookings yet. If they ask about their booking status, say they have none yet and append [REDIRECT:/venues|Book a Venue].`;
 
     const contents = [
